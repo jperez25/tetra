@@ -1,0 +1,76 @@
+export const PIECE_KINDS = ['I', 'O', 'T', 'S', 'Z', 'J', 'L'] as const;
+export type PieceKind = (typeof PIECE_KINDS)[number];
+export type Rotation = 0 | 1 | 2 | 3;
+export type Point = readonly [x: number, y: number];
+
+export interface PieceSpec {
+  kind: PieceKind;
+  /** Which of the 4 cells holds a pearl, or -1 for none. */
+  pearl: number;
+}
+
+export interface ActivePiece extends PieceSpec {
+  rotation: Rotation;
+  /** Top-left of the piece's rotation box, in board coordinates (y grows downward). */
+  x: number;
+  y: number;
+}
+
+const SPAWN: Record<PieceKind, { size: number; cells: Point[] }> = {
+  I: { size: 4, cells: [[0, 1], [1, 1], [2, 1], [3, 1]] },
+  O: { size: 2, cells: [[0, 0], [1, 0], [0, 1], [1, 1]] },
+  T: { size: 3, cells: [[1, 0], [0, 1], [1, 1], [2, 1]] },
+  S: { size: 3, cells: [[1, 0], [2, 0], [0, 1], [1, 1]] },
+  Z: { size: 3, cells: [[0, 0], [1, 0], [1, 1], [2, 1]] },
+  J: { size: 3, cells: [[0, 0], [0, 1], [1, 1], [2, 1]] },
+  L: { size: 3, cells: [[2, 0], [0, 1], [1, 1], [2, 1]] },
+};
+
+export function boxSize(kind: PieceKind): number {
+  return SPAWN[kind].size;
+}
+
+/** Board positions of the 4 cells. Cell order is stable across rotations, so pearls stay put. */
+export function pieceCells(piece: ActivePiece): Point[] {
+  const { size, cells } = SPAWN[piece.kind];
+  return cells.map(([cx, cy]) => {
+    let x = cx;
+    let y = cy;
+    // The O piece does not move when rotated.
+    const turns = piece.kind === 'O' ? 0 : piece.rotation;
+    for (let i = 0; i < turns; i++) [x, y] = [size - 1 - y, x];
+    return [piece.x + x, piece.y + y];
+  });
+}
+
+// Standard SRS wall kicks, written with y pointing UP as in the published tables.
+type KickTable = Record<string, Point[]>;
+
+const JLSTZ_KICKS: KickTable = {
+  '01': [[0, 0], [-1, 0], [-1, 1], [0, -2], [-1, -2]],
+  '10': [[0, 0], [1, 0], [1, -1], [0, 2], [1, 2]],
+  '12': [[0, 0], [1, 0], [1, -1], [0, 2], [1, 2]],
+  '21': [[0, 0], [-1, 0], [-1, 1], [0, -2], [-1, -2]],
+  '23': [[0, 0], [1, 0], [1, 1], [0, -2], [1, -2]],
+  '32': [[0, 0], [-1, 0], [-1, -1], [0, 2], [-1, 2]],
+  '30': [[0, 0], [-1, 0], [-1, -1], [0, 2], [-1, 2]],
+  '03': [[0, 0], [1, 0], [1, 1], [0, -2], [1, -2]],
+};
+
+const I_KICKS: KickTable = {
+  '01': [[0, 0], [-2, 0], [1, 0], [-2, -1], [1, 2]],
+  '10': [[0, 0], [2, 0], [-1, 0], [2, 1], [-1, -2]],
+  '12': [[0, 0], [-1, 0], [2, 0], [-1, 2], [2, -1]],
+  '21': [[0, 0], [1, 0], [-2, 0], [1, -2], [-2, 1]],
+  '23': [[0, 0], [2, 0], [-1, 0], [2, 1], [-1, -2]],
+  '32': [[0, 0], [-2, 0], [1, 0], [-2, -1], [1, 2]],
+  '30': [[0, 0], [1, 0], [-2, 0], [1, -2], [-2, 1]],
+  '03': [[0, 0], [-1, 0], [2, 0], [-1, 2], [2, -1]],
+};
+
+/** Offsets to try, in board coordinates (y down). */
+export function kicks(kind: PieceKind, from: Rotation, to: Rotation): Point[] {
+  if (kind === 'O') return [[0, 0]];
+  const table = kind === 'I' ? I_KICKS : JLSTZ_KICKS;
+  return table[`${from}${to}`]!.map(([x, y]) => [x, 0 - y]);
+}
