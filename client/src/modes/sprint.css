@@ -1,13 +1,1 @@
-/* Sprint is red. These outrank the blue button rules in style.css. */
-.mode-card.mode-sprint { background: #a3222f; border-color: #ff8a90; color: #fff; }
-.mode-card.mode-sprint:hover { background: #bd2c3a; }
-
-.mode-page.mode-sprint { background: #3a0a12; border: 1px solid #a3222f; border-radius: 12px; padding: 4px 16px 20px; color: #fff; }
-.mode-page.mode-sprint h2 { color: #ffb3b8; font-size: 26px; }
-.mode-page.mode-sprint .hint { color: #f4ced1; }
-.mode-page.mode-sprint button { background: #a3222f; border-color: #ff8a90; color: #fff; }
-.mode-page.mode-sprint button:hover { background: #bd2c3a; }
-.mode-page.mode-sprint .row button { padding: 12px 18px; font-weight: 700; }
-/* Back stays quieter than the three distances. */
-.mode-page.mode-sprint button.back { background: transparent; }
-.mode-page.mode-sprint button.back:hover { background: #5c141e; }
+.mode-card.mode-sprint { --tile: #b3222f; }

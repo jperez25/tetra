@@ -1,0 +1,8 @@
+.speed-tab { text-align: left; }
+.speed-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.speed-presets button { flex: 1 0 auto; padding: 8px 6px; font-size: 14px; }
+.speed-tab .hint { margin: 8px 0 0; text-align: center; }
+.speed-tab h3 { margin: 18px 0 0; font-size: 15px; }
+.speed-tab label { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 8px; margin-top: 8px; }
+.speed-tab output { color: #a9d4ff; font-variant-numeric: tabular-nums; }
+.speed-tab input { width: 100%; margin: 6px 0 0; }

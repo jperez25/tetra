@@ -9,3 +9,6 @@ export * from './bot';
 export * from './modes/marathon';
 export * from './modes/sprint';
 export * from './modes/cheese';
+export * from './modes/ultra';
+export * from './modes/survival';
+export * from './modes/classic';

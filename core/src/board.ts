@@ -1,8 +1,10 @@
-import { pieceCells, type ActivePiece, type PieceKind } from './pieces';
+import { pieceCells, pieceShapes, type ActivePiece, type PieceKind, type Shape } from './pieces';
 
 export interface Cell {
   readonly kind: PieceKind | 'junk';
   readonly pearl: boolean;
+  /** Which piece the cell came from and how it joined it. Junk has none. */
+  readonly body?: Shape & { readonly id: number };
 }
 
 /** board[y][x]; row 0 is the top (hidden) row. */
@@ -20,10 +22,11 @@ export function collides(board: Board, piece: ActivePiece): boolean {
   return pieceCells(piece).some(([x, y]) => board[y]?.[x] !== null);
 }
 
-export function merge(board: Board, piece: ActivePiece): Board {
+export function merge(board: Board, piece: ActivePiece, id = 0): Board {
   const next = board.map((row) => row.slice());
+  const shapes = pieceShapes(piece);
   pieceCells(piece).forEach(([x, y], i) => {
-    next[y]![x] = { kind: piece.kind, pearl: i === piece.pearl };
+    next[y]![x] = { kind: piece.kind, pearl: i === piece.pearl, body: { id, ...shapes[i]! } };
   });
   return next;
 }

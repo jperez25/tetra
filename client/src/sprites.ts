@@ -166,9 +166,10 @@ const GLOWS = {
   fire: ['rgba(255,252,220,1)', 'rgba(255,190,60,0.85)', 'rgba(230,70,20,0.45)', 'rgba(120,20,0,0)'],
   plasma: ['rgba(255,240,255,1)', 'rgba(220,110,255,0.85)', 'rgba(110,70,230,0.45)', 'rgba(60,20,140,0)'],
   smoke: ['rgba(70,66,64,0.7)', 'rgba(60,58,60,0.5)', 'rgba(50,50,55,0.25)', 'rgba(40,40,45,0)'],
+  dust: ['rgba(196,180,158,0.85)', 'rgba(170,154,134,0.6)', 'rgba(140,128,112,0.28)', 'rgba(120,110,96,0)'],
 } as const;
 
-/** A soft ball of fire, plasma or smoke, stretched to size when drawn. */
+/** A soft ball of fire, plasma, smoke or dust, stretched to size when drawn. */
 export function glow(kind: keyof typeof GLOWS): HTMLCanvasElement {
   return make(`glow-${kind}`, (ctx) => {
     const mid = SIZE / 2;

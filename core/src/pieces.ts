@@ -74,3 +74,36 @@ export function kicks(kind: PieceKind, from: Rotation, to: Rotation): Point[] {
   const table = kind === 'I' ? I_KICKS : JLSTZ_KICKS;
   return table[`${from}${to}`]!.map(([x, y]) => [x, 0 - y]);
 }
+
+/** How one cell joins the rest of its piece. Only looks use it, so themes can draw a piece as one shape. */
+export interface Shape {
+  /** Sides that continue into another cell of the piece: 1 up, 2 right, 4 down, 8 left. */
+  links: number;
+  head: boolean;
+}
+
+/** A path through each piece, as pairs of cell indexes, and the cell at the head end. The T has to fork. */
+const SPINE: Record<PieceKind, { joints: [number, number][]; head: number }> = {
+  I: { joints: [[0, 1], [1, 2], [2, 3]], head: 0 },
+  O: { joints: [[0, 1], [1, 3], [3, 2]], head: 0 },
+  T: { joints: [[0, 2], [1, 2], [2, 3]], head: 0 },
+  S: { joints: [[1, 0], [0, 3], [3, 2]], head: 1 },
+  Z: { joints: [[0, 1], [1, 2], [2, 3]], head: 0 },
+  J: { joints: [[0, 1], [1, 2], [2, 3]], head: 0 },
+  L: { joints: [[0, 3], [3, 2], [2, 1]], head: 0 },
+};
+
+/** The shape of each of the piece's cells, in `pieceCells` order. */
+export function pieceShapes(piece: ActivePiece): Shape[] {
+  const cells = pieceCells(piece);
+  const { joints, head } = SPINE[piece.kind];
+  const shapes = cells.map((_, i) => ({ links: 0, head: i === head }));
+  for (const [a, b] of joints) {
+    const dx = cells[b]![0] - cells[a]![0];
+    const dy = cells[b]![1] - cells[a]![1];
+    const side = dy < 0 ? 1 : dx > 0 ? 2 : dy > 0 ? 4 : 8;
+    shapes[a]!.links |= side;
+    shapes[b]!.links |= side > 2 ? side >> 2 : side << 2;
+  }
+  return shapes;
+}

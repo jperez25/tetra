@@ -1,6 +1,4 @@
-/* Racing flag. Text always sits on a solid dark plate, never on the checks. */
-.mode-card.mode-marathon,
-.mode-card.mode-marathon:hover {
+.mode-card.mode-marathon, .mode-card.mode-marathon:hover {
   background: repeating-conic-gradient(#f4f4f4 0 25%, #111318 0 50%) 0 0 / 20px 20px;
   border-color: #f4f4f4;
   color: #fff;
@@ -14,23 +12,3 @@
   border: 1px solid #f4f4f4;
   border-radius: 6px;
 }
-
-.mode-page.mode-marathon {
-  overflow: hidden;
-  margin-top: 20px;
-  padding: 0 16px;
-  background: #111318;
-  border: 2px solid #f4f4f4;
-  border-radius: 12px;
-  color: #fff;
-}
-.mode-page.mode-marathon::before,
-.mode-page.mode-marathon::after {
-  content: '';
-  display: block;
-  height: 32px;
-  margin: 0 -16px;
-  background: repeating-conic-gradient(#f4f4f4 0 25%, #111318 0 50%) 0 0 / 32px 32px;
-}
-.mode-page.mode-marathon .hint { color: #d5d8de; }
-.mode-page.mode-marathon .back { margin-bottom: 20px; }

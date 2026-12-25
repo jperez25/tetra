@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { collides, emptyBoard } from '../src/board';
 import { createGame, ghostY, nextPieces, step, type GameState } from '../src/game';
-import { pieceCells, PIECE_KINDS, type Rotation } from '../src/pieces';
+import { pieceCells, PIECE_KINDS, type Rotation, pieceShapes } from '../src/pieces';
 import { setup } from './helpers';
 
 describe('pieces', () => {
@@ -106,5 +106,29 @@ describe('queue and pocket', () => {
     const swapped = step(locked, 'pocket').state;
     expect(swapped.piece.kind).toBe(start.piece.kind);
     expect(swapped.pocket?.kind).toBe(locked.piece.kind);
+  });
+});
+
+describe('piece shapes', () => {
+  it('join every cell of a piece into one body with one head, in any rotation', () => {
+    for (const kind of PIECE_KINDS) {
+      for (const rotation of [0, 1, 2, 3] as const) {
+        const piece = { kind, pearl: -1, rotation, x: 0, y: 0 };
+        const cells = pieceCells(piece).map(([x, y]) => `${x},${y}`);
+        const shapes = pieceShapes(piece);
+        const seen = new Set([cells[0]!]);
+        for (const at of seen) {
+          const [x, y] = at.split(',').map(Number) as [number, number];
+          const { links } = shapes[cells.indexOf(at)]!;
+          for (const [bit, dx, dy] of [[1, 0, -1], [2, 1, 0], [4, 0, 1], [8, -1, 0]] as const) {
+            if (!(links & bit)) continue;
+            expect(cells).toContain(`${x + dx},${y + dy}`);
+            seen.add(`${x + dx},${y + dy}`);
+          }
+        }
+        expect(seen.size).toBe(4);
+        expect(shapes.filter((s) => s.head)).toHaveLength(1);
+      }
+    }
   });
 });

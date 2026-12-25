@@ -1,0 +1,8 @@
+.sound-tab { text-align: left; }
+.sound-tab .sound-row { display: flex; justify-content: space-between; align-items: center; height: 28px; margin: 0; padding: 0 8px; border-bottom: 1px solid #1c3a63; cursor: pointer; }
+.sound-tab .sound-row:hover { background: #10335c; }
+.sound-tab .sound-row:first-child { font-weight: 600; }
+.sound-tab .sound-row input { display: block; width: 16px; height: 16px; margin: 0; cursor: pointer; }
+.sound-tab .sound-row:has(input:disabled) { color: #5d7799; cursor: default; background: none; }
+.sound-tab input:disabled { cursor: default; }
+.sound-tab p { margin: 8px 0 0; padding: 0 8px; color: #8fb0d6; font-size: 12px; }

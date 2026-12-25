@@ -1,0 +1,28 @@
+main:has(.play-panel) { width: min(720px, 100% - 24px); }
+.play-panel { height: 400px; padding: 14px; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.tile { display: flex; flex-direction: column; gap: 4px; }
+/* Glossy square tiles. Each mode sets --tile; some paint their own background. */
+.mode-card { --tile: #2f7cc4; aspect-ratio: 1; width: 100%; padding: 6px; display: flex; align-items: center; justify-content: center;
+  color: #fff; background: linear-gradient(#ffffff55, #ffffff10 40%, #0000 41%), repeating-linear-gradient(135deg, #ffffff18 0 14px, #0000 14px 28px), var(--tile);
+  border: 3px solid #00000059; border-radius: 14px; }
+.mode-card:hover { background-color: var(--tile); filter: brightness(1.12); }
+.mode-card strong { display: block; font-size: 20px; font-style: italic; text-transform: uppercase; line-height: 1.1; }
+.mode-card small { font-size: 12px; font-weight: 500; margin-top: 6px; }
+.mode-card span { text-shadow: 0 1px 3px #000a; }
+.mode-ultra { --tile: #5ca52c; }
+.mode-retro { --tile: #6d7356; }
+.mode-survival { --tile: #7a2740; }
+.mode-oldschool { --tile: #7f8fd0; }
+.mode-practice { --tile: #1f8f98; }
+.mode-battle2 { --tile: #c99a12; }
+.mode-arena { --tile: #2f6fd6; }
+.mode-battle6 { --tile: #4f9a28; }
+.mode-rally { --tile: #c0781c; }
+.mode-sprint5 { --tile: #b32cc4; }
+.tile-options { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
+.tile-options button { padding: 2px 4px; font-size: 11px; }
+.popup { position: fixed; inset: 0; display: grid; place-items: center; background: #000a; z-index: 1; }
+.popup > div { background: #0b1d3a; border: 1px solid #2f6cab; border-radius: 14px; padding: 20px 40px; }
+.popup h2 { margin-top: 0; }
+@media (max-width: 600px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

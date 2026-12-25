@@ -8,7 +8,7 @@ export interface ModeChoice {
 }
 
 export interface ModeDef {
-  id: 'marathon' | 'sprint' | 'cheese';
+  id: 'marathon' | 'sprint' | 'cheese' | 'ultra' | 'retro' | 'survival' | 'oldschool';
   name: string;
   description: string;
   /** With one choice the mode starts straight from the mode list. */

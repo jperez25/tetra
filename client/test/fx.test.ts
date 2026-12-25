@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Cell, GameEvent } from '../../core/src';
-import { Effects, MAX_BLASTS, MAX_RINGS, MAX_SPARKS, PERFECT_MS, PERFECT_STARS, rowShifts } from '../src/fx';
+import { Effects, MAX_BLASTS, MAX_RINGS, MAX_RUBBLE, MAX_SPARKS, PERFECT_MS, PERFECT_STARS, rowShifts } from '../src/fx';
 
 const full = Array<Cell>(9).fill({ kind: 'I', pearl: false });
 const clear: GameEvent = { type: 'clear', rows: [19], cells: [full], chain: 0, pearls: 0, tspin: false };
@@ -40,7 +40,7 @@ describe('effects', () => {
   });
 });
 
-const bombs = (reduced = false) => new Effects(reduced, () => 0.5, true);
+const bombs = (reduced = false) => new Effects(reduced, () => 0.5, 'bombs');
 const lock = (tspin: boolean): GameEvent => ({ type: 'lock', cells: [[3, 18], [4, 18], [5, 18], [4, 19]], tspin });
 const cleared = (count: number, tspin = false): GameEvent => ({
   ...clear,
@@ -107,10 +107,10 @@ describe('perfect clear', () => {
   const perfect: GameEvent = { type: 'perfectClear' };
 
   it('celebrates on top of the normal clear, then cleans up', () => {
-    for (const bombTheme of [false, true]) {
-      const plain = new Effects(false, () => 0.5, bombTheme);
+    for (const style of ['bubbles', 'bombs', 'mountain'] as const) {
+      const plain = new Effects(false, () => 0.5, style);
       plain.handle([cleared(4)], 24, 1000);
-      const fx = new Effects(false, () => 0.5, bombTheme);
+      const fx = new Effects(false, () => 0.5, style);
       fx.handle([cleared(4), perfect], 24, 1000);
       expect(fx.perfect?.born).toBe(1000);
       expect(fx.banner?.text).toBe('Quad!');
@@ -128,5 +128,66 @@ describe('perfect clear', () => {
     expect(fx.perfect?.born).toBe(1000);
     expect([fx.sparks, fx.rings, fx.blasts, fx.bubbles].flat()).toEqual([]);
     expect(fx.shakeAt).toBe(-Infinity);
+  });
+});
+
+describe('crumbling rocks', () => {
+  const rocks = (reduced = false) => new Effects(reduced, () => 0.5, 'mountain');
+
+  it('breaks each cell into falling chunks and dust, then cleans up', () => {
+    const fx = rocks();
+    fx.handle([cleared(1)], 20, 1000);
+    expect(fx.rubble).toHaveLength(full.length * 4);
+    expect(fx.blasts.every((b) => b.kind === 'dust')).toBe(true);
+    expect([fx.bubbles, fx.sparks].flat()).toEqual([]);
+    fx.prune(5000);
+    expect([fx.pops, fx.rubble, fx.blasts].flat()).toEqual([]);
+  });
+
+  it('jolts harder for more rows and stays bounded', () => {
+    const one = rocks();
+    one.handle([cleared(1)], 20, 1000);
+    const four = rocks();
+    four.handle([cleared(4)], 20, 1000);
+    expect(four.shakeSize).toBeGreaterThan(one.shakeSize);
+    for (let i = 0; i < 20; i++) four.handle([cleared(4)], 20, 1000 + i);
+    expect(four.rubble.length).toBeLessThanOrEqual(MAX_RUBBLE);
+  });
+
+  it('only fades with reduced effects', () => {
+    const fx = rocks(true);
+    fx.handle([cleared(3)], 20, 1000);
+    expect([fx.rubble, fx.blasts].flat()).toEqual([]);
+    expect(fx.shakeAt).toBe(-Infinity);
+  });
+});
+
+describe('void clearing', () => {
+  const plain = () => new Effects(false, () => 0.5, 'void');
+  const nothing = (fx: Effects) => {
+    expect([fx.pops, fx.bubbles, fx.flights, fx.sparks, fx.blasts, fx.rings, fx.rubble].flat()).toEqual([]);
+    expect([fx.flash, fx.glare, fx.banner, fx.perfect]).toEqual([null, null, null, null]);
+    expect([fx.shakeAt, fx.surgeAt]).toEqual([-Infinity, -Infinity]);
+    for (let y = 0; y < 24; y++) expect(fx.offset(y, 1000)).toBe(0);
+  };
+
+  it('deletes rows with no animation at all', () => {
+    const fx = plain();
+    const pearly = Array<Cell>(9).fill({ kind: 'I', pearl: true });
+    fx.handle([
+      lock(true),
+      { ...clear, rows: [23], cells: [pearly], chain: 2, pearls: 9, tspin: true },
+      { type: 'surge', cells: [full, full] },
+      { type: 'perfectClear' },
+    ], 24, 1000, 5);
+    nothing(fx);
+  });
+
+  it('still shows junk rising, but drops that slide when rows clear', () => {
+    const fx = plain();
+    fx.handle([{ type: 'junk', rows: 2 }], 24, 1000);
+    expect(fx.offset(10, 1000)).toBe(2);
+    fx.handle([cleared(1)], 24, 1000);
+    expect(fx.offset(10, 1000)).toBe(0);
   });
 });

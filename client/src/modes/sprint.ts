@@ -20,8 +20,8 @@ const rowsDone = (state: GameState) => Math.min(state.rowsCleared, state.goalRow
 export const sprintMode: ModeDef = {
   id: 'sprint',
   name: 'Sprint',
-  description: 'Clear 40, 100 or 200 rows as fast as you can.',
-  choices: DISTANCES.map((rows) => ({ id: `${rows}`, label: `${rows} rows`, variant: sprint(rows) })),
+  description: 'Clear 40 rows as fast as you can!',
+  choices: DISTANCES.map((rows) => ({ id: `${rows}`, label: `${rows}`, variant: sprint(rows) })),
   stats: (state) => [
     ['TIME', formatTime(state.timeMs)],
     ['ROWS', `${rowsDone(state)}/${state.goalRows}`],

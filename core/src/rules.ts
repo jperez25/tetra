@@ -6,6 +6,14 @@ export interface Rules {
   hiddenRows: number;
   nextCount: number;
 
+  /** Moves a mode may take away. */
+  pocket: boolean;
+  hardDrop: boolean;
+  ghost: boolean;
+  wallKicks: boolean;
+  /** Deal in shuffled bags of 7; off, every piece is drawn at random. */
+  bag: boolean;
+
   gravityMs: number;
   /** Gravity gets this much faster every `rowsPerLevel` cleared rows. 0 = constant. */
   gravityStepMs: number;
@@ -44,6 +52,12 @@ export const DEFAULT_RULES: Rules = {
   height: 20,
   hiddenRows: 4,
   nextCount: 3,
+
+  pocket: true,
+  hardDrop: true,
+  ghost: true,
+  wallKicks: true,
+  bag: true,
 
   gravityMs: 800,
   gravityStepMs: 60,

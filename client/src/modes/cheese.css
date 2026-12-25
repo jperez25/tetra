@@ -1,6 +1,4 @@
-/* Swiss cheese: round holes punched into warm yellow. Holes stay light so dark text reads over them. */
-.mode-card.mode-cheese,
-.mode-page.mode-cheese {
+.mode-card.mode-cheese {
   background-color: #ffd84d;
   background-image:
     radial-gradient(circle at 12% 30%, #e0a21a 0 9px, #fff0a6 10px 11px, transparent 12px),
@@ -15,11 +13,4 @@
 .mode-card.mode-cheese:hover { background-color: #ffe27a; border-color: #fff0a6; }
 .mode-card.mode-cheese span { display: inline-block; padding: 2px 14px; border-radius: 8px; background: #ffe680; }
 .mode-card.mode-cheese small { opacity: 1; }
-
-.mode-page.mode-cheese { margin-top: 20px; padding: 4px 16px 20px; border-radius: 16px; }
-.mode-page.mode-cheese h2,
-.mode-page.mode-cheese .hint { color: #2e1c00; text-shadow: 0 0 4px #ffe680, 0 0 8px #ffe680; }
-.mode-page.mode-cheese .hint { font-weight: 600; }
-.mode-page.mode-cheese button { background: #fff6cc; color: #2e1c00; border: 2px solid #a86f00; font-weight: 600; }
-.mode-page.mode-cheese button:hover { background: #fff; }
-.mode-page.mode-cheese .row { display: grid; grid-template-columns: 1fr 1fr; max-width: 360px; margin: 0 auto; }
+.mode-card.mode-cheese span { text-shadow: none; }

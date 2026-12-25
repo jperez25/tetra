@@ -6,14 +6,14 @@ import './cheese.css';
 
 const choice = (start: number, target: number): ModeChoice => ({
   id: `${start}-${target}`,
-  label: `${start} high, clear ${target}`,
+  label: `${start}/${target}`,
   variant: cheese(start, target),
 });
 
 export const cheeseMode: ModeDef = {
   id: 'cheese',
   name: 'Cheese',
-  description: 'Dig through rows full of holes.',
+  description: 'Dig through rows full of holes!',
   choices: [choice(5, 20), choice(10, 20), choice(5, 40), choice(10, 40)],
   stats: (state) => [
     ['TIME', formatTime(state.timeMs)],

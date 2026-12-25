@@ -1,5 +1,7 @@
 import type { Cell, GameEvent } from '../../core/src';
 import { COLORS } from './sprites';
+import type { ClearTheme } from './themes';
+import { ROCK_COLORS } from './themes/mountain';
 
 /** Purely visual state. It never changes the game, so it can never delay input. */
 
@@ -9,7 +11,9 @@ export interface Flight { x: number; y: number; slot: number; born: number }
 
 /** A flying spark. Positions are in cells, speeds in cells per second. */
 export interface Spark { x: number; y: number; vx: number; vy: number; gravity: number; born: number; life: number; color: string; size: number }
-export interface Blast { x: number; y: number; r: number; born: number; life: number; kind: 'fire' | 'smoke' | 'plasma' }
+export interface Blast { x: number; y: number; r: number; born: number; life: number; kind: 'fire' | 'smoke' | 'plasma' | 'dust' }
+/** A falling chunk of rock. `shape` is its corners as shares of `r`, going round. */
+export interface Rubble { x: number; y: number; vx: number; vy: number; r: number; angle: number; spin: number; born: number; life: number; color: string; shape: number[] }
 /** A shockwave. `implode` rings shrink to their centre instead of growing. */
 export interface Ring { x: number; y: number; r: number; born: number; life: number; color: string; width: number; implode: boolean }
 
@@ -25,6 +29,9 @@ export const MAX_SPARKS = 360;
 export const MAX_BLASTS = 80;
 export const MAX_RINGS = 10;
 export const GLARE_MS = 260;
+export const MAX_RUBBLE = 240;
+/** Cells per second, per second. */
+export const RUBBLE_GRAVITY = 22;
 /** Never light up the board more often than this, so chains cannot strobe. */
 const GLARE_GAP_MS = 500;
 const FIRE_COLORS = ['#fff2b0', '#ffc24a', '#ff7a2a'];
@@ -65,6 +72,7 @@ export class Effects {
   sparks: Spark[] = [];
   blasts: Blast[] = [];
   rings: Ring[] = [];
+  rubble: Rubble[] = [];
   glare: { born: number; strength: number; rgb: string } | null = null;
   /** A perfect clear being celebrated. */
   perfect: { born: number } | null = null;
@@ -77,9 +85,13 @@ export class Effects {
   constructor(
     readonly reduced: boolean,
     private readonly random: () => number = Math.random,
-    /** True for the bomb theme: cleared cells explode instead of bubbling. */
-    readonly bombs = false,
+    /** What cleared cells do: bubble, explode, crumble or, with `void`, simply vanish. */
+    readonly style: ClearTheme = 'bubbles',
   ) {}
+
+  private get bombs(): boolean {
+    return this.style === 'bombs';
+  }
 
   handle(events: GameEvent[], height: number, now: number, pearls = 0): void {
     const words: string[] = [];
@@ -95,6 +107,14 @@ export class Effects {
       spin = null;
     };
     for (const event of events) {
+      // Void has no clearing animation: rows are simply gone by the next frame.
+      if (this.style === 'void' && (event.type === 'clear' || event.type === 'surge' || event.type === 'perfectClear')) {
+        this.flash = null;
+        // Also ends a junk rise still sliding, which would draw the rows out of place.
+        this.slide = null;
+        spin = null;
+        continue;
+      }
       if (event.type === 'lock') {
         emptySpin();
         if (event.tspin) spin = event.cells;
@@ -117,6 +137,7 @@ export class Effects {
           if (name) words.push(name);
           if (this.bombs) this.detonate(event.rows, now);
         }
+        if (this.style === 'mountain') this.quake(event.rows.length, now);
         spin = null;
         if (event.chain > 0) words.push(`Chain ${event.chain}`);
       } else if (event.type === 'surge') {
@@ -127,6 +148,7 @@ export class Effects {
         this.surgeAt = now;
         this.shake(4, SHAKE_MS, now);
         if (this.bombs) this.detonate(rows, now);
+        if (this.style === 'mountain') this.quake(rows.length, now);
       } else if (event.type === 'perfectClear') {
         this.celebrate(height, now);
       } else if (event.type === 'junk') {
@@ -160,6 +182,7 @@ export class Effects {
     this.sparks = this.sparks.filter((p) => now - p.born < p.life);
     this.blasts = this.blasts.filter((b) => now - b.born < b.life);
     this.rings = this.rings.filter((r) => now - r.born < r.life);
+    this.rubble = this.rubble.filter((r) => now - r.born < r.life);
   }
 
   /** One shake at a time; a stronger one from the same moment or still running wins. */
@@ -179,6 +202,7 @@ export class Effects {
     this.sparks = this.sparks.slice(-MAX_SPARKS);
     this.blasts = this.blasts.slice(-MAX_BLASTS);
     this.rings = this.rings.slice(-MAX_RINGS);
+    this.rubble = this.rubble.slice(-MAX_RUBBLE);
   }
 
   private spray(x: number, y: number, count: number, speed: number, gravity: number, colors: string[], now: number): void {
@@ -290,6 +314,36 @@ export class Effects {
     this.trim();
   }
 
+  /** A cell breaks into four chunks and a puff of dust. */
+  private crumble(cell: Cell, x: number, y: number, born: number): void {
+    for (let i = 0; i < 4; i++) {
+      const right = i % 2;
+      const lower = i > 1 ? 1 : 0;
+      this.rubble.push({
+        x: x + 0.27 + right * 0.46,
+        y: y + 0.27 + lower * 0.46,
+        vx: (right ? 1 : -1) * (0.3 + this.random() * 1.8),
+        vy: (lower ? 0.5 : -1.5) - this.random() * 2.5,
+        r: 0.22 + this.random() * 0.14,
+        angle: this.random() * Math.PI * 2,
+        spin: (this.random() - 0.5) * 9,
+        born,
+        life: 650 + this.random() * 350,
+        color: ROCK_COLORS[cell.kind],
+        shape: Array.from({ length: 5 }, () => 0.65 + this.random() * 0.55),
+      });
+    }
+    this.blasts.push({ x: x + 0.5, y: y + 0.7, r: 0.6 + this.random() * 0.4, born, life: 420 + this.random() * 200, kind: 'dust' });
+    this.trim();
+  }
+
+  /** The ground jolts, harder for more rows. */
+  private quake(rows: number, now: number): void {
+    if (this.reduced) return;
+    const level = Math.min(Math.max(rows, 1), 4);
+    this.shake(1 + level * 1.8, 120 + level * 70, now);
+  }
+
   private burst(row: (Cell | null)[], y: number, now: number, rows: number): void {
     const level = EXPLOSIONS[Math.min(rows, 4) - 1]!;
     row.forEach((cell, x) => {
@@ -302,6 +356,13 @@ export class Effects {
         this.blasts.push({ x: x + 0.5, y: y + 0.5, r: level.radius, born, life: 260 + rows * 55, kind: 'fire' });
         this.spray(x + 0.5, y + 0.5, level.sparks, level.speed, 14, [...FIRE_COLORS, COLORS[cell.kind]], born);
         this.trim();
+        return;
+      }
+      if (this.style === 'mountain') {
+        // The row gives way from one end to the other.
+        const born = this.reduced ? now : now + x * 6 + this.random() * 15;
+        this.pops.push({ x, y, cell, born });
+        if (!this.reduced) this.crumble(cell, x, y, born);
         return;
       }
       this.pops.push({ x, y, cell, born: now });

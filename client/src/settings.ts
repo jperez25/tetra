@@ -1,4 +1,5 @@
-import { GRID_THEMES, PIECE_THEMES, type GridTheme, type PieceTheme } from './themes';
+import { ALL_SOUNDS_ON, type SoundSettings } from './sounds';
+import { CLEAR_THEMES, GRID_THEMES, PIECE_THEMES, type ClearTheme, type GridTheme, type PieceTheme } from './themes';
 import { ACTIONS, BOT_LEVELS, RANKS, type Action, type Difficulty } from '../../core/src';
 
 export type Command = Action | 'pause' | 'restart';
@@ -33,17 +34,31 @@ export interface Settings {
   /** Index into RANKS. A free choice until ranks exist. */
   speed: number;
   softDropMs: number;
+  /** How long left/right is held before it repeats, then the time between repeats. */
+  moveDelayMs: number;
+  moveRepeatMs: number;
+  /** Time between turns while a rotate key is held. 0 = one turn per press. */
+  rotateRepeatMs: number;
+  /** Which sounds play while `sound` is on. */
+  sounds: SoundSettings;
   difficulty: Difficulty;
   sound: boolean;
   reducedEffects: boolean;
   pieceTheme: PieceTheme;
   gridTheme: GridTheme;
+  /** How cleared rows go. */
+  clearTheme: ClearTheme;
 }
 
 export const DEFAULT_SETTINGS: Settings = { bindings: DEFAULT_BINDINGS, speed: 0, softDropMs: 35, difficulty: 'easy',
+  moveDelayMs: RANKS[0].holdDelayMs,
+  moveRepeatMs: RANKS[0].repeatMs,
+  rotateRepeatMs: 0,
+  sounds: ALL_SOUNDS_ON,
   sound: true,
   pieceTheme: 'classic',
   gridTheme: 'reef',
+  clearTheme: 'bubbles',
   // Start calm for people who have asked their system for less motion.
   reducedEffects: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
 };
@@ -91,6 +106,14 @@ export function loadSettings(): Settings {
     difficulty: stored.difficulty && stored.difficulty in BOT_LEVELS ? stored.difficulty : 'easy',
     pieceTheme: PIECE_THEMES.some((t) => t.id === stored.pieceTheme) ? stored.pieceTheme! : 'classic',
     gridTheme: GRID_THEMES.some((t) => t.id === stored.gridTheme) ? stored.gridTheme! : 'reef',
+    // Before this was its own choice, the Bombs pieces brought the explosions.
+    clearTheme: CLEAR_THEMES.some((t) => t.id === stored.clearTheme)
+      ? stored.clearTheme!
+      : stored.pieceTheme === 'bomb' ? 'bombs' : 'bubbles',
+    // Settings saved before these existed take them from the chosen speed.
+    moveDelayMs: stored.moveDelayMs ?? (RANKS[stored.speed ?? 0] ?? RANKS[0]).holdDelayMs,
+    moveRepeatMs: stored.moveRepeatMs ?? (RANKS[stored.speed ?? 0] ?? RANKS[0]).repeatMs,
+    sounds: { ...ALL_SOUNDS_ON, ...stored.sounds },
     speed: RANKS[stored.speed ?? 0] ? (stored.speed ?? 0) : 0,
   };
 }

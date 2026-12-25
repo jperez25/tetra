@@ -8,7 +8,7 @@ const BEST_KEY = 'best.marathon.10x20';
 export const marathonMode: ModeDef = {
   id: 'marathon',
   name: 'Marathon',
-  description: '20 levels, 10 rows each, then endurance',
+  description: 'Climb 20 levels, then endure!',
   choices: [{ id: 'default', label: 'Start', variant: marathon }],
   stats: (state) => {
     const level = marathonLevel(state);

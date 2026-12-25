@@ -25,6 +25,12 @@ export interface Variant {
   /** Runs once, before the first piece spawns. */
   setup?(state: GameState): void;
   gravityMs?(state: GameState): number;
+  /** The game ends, as a win, when this much time has passed. */
+  timeLimitMs?: number;
+  /** Time between junk rows that queue up on their own. */
+  riseMs?(state: GameState): number;
+  /** Scales the points for cleared rows. */
+  scoreMultiplier?(state: GameState): number;
   /** Runs after every lock. `removed` holds the rows taken off the board by it (cleared or surged). */
   afterLock?(state: GameState, removed: Board, events: GameEvent[]): void;
   /** Replaces the row goal as the win condition. */
@@ -36,6 +42,8 @@ export interface GameState {
   variant: Variant | null;
   /** Numbers a variant keeps for itself. */
   data: Readonly<Record<string, number>>;
+  /** Pieces locked so far; numbers each one's cells. */
+  locks: number;
   /** Whether the last thing to move the active piece was a rotation. */
   rotated: boolean;
   /** Row goal (20 for sprint); null means play until topping out. */
@@ -58,6 +66,7 @@ export interface GameState {
   timeMs: number;
   gravityTimer: number;
   lockTimer: number;
+  riseTimer: number;
   lockResets: number;
   lowestY: number;
 
@@ -85,6 +94,7 @@ export function createGame(options: GameOptions): GameState {
     rules,
     variant,
     data: {},
+    locks: 0,
     rotated: false,
     goalRows: options.goalRows ?? variant?.goalRows ?? null,
     status: 'playing',
@@ -101,6 +111,7 @@ export function createGame(options: GameOptions): GameState {
     timeMs: 0,
     gravityTimer: 0,
     lockTimer: 0,
+    riseTimer: 0,
     lockResets: 0,
     lowestY: 0,
     pieceSeed: options.seed >>> 0,
@@ -137,6 +148,7 @@ export function step(previous: GameState, action: Action): Result {
       }
       break;
     case 'hardDrop': {
+      if (!state.rules.hardDrop) break;
       const y = ghostY(state);
       state.score += (y - state.piece.y) * state.rules.hardDropScore;
       if (y !== state.piece.y) state.rotated = false;
@@ -162,9 +174,23 @@ export function advance(previous: GameState, ms: number): Result {
     const grounded = isGrounded(state);
     const timer = grounded ? state.lockTimer : state.gravityTimer;
     const limit = grounded ? state.rules.lockDelayMs : gravityInterval(state);
-    const used = Math.min(left, Math.max(0, limit - timer));
+    const timeLimit = state.variant?.timeLimitMs ?? Infinity;
+    const riseMs = state.variant?.riseMs?.(state) ?? Infinity;
+    const used = Math.max(0, Math.min(left, limit - timer, timeLimit - state.timeMs, riseMs - state.riseTimer));
     left -= used;
     state.timeMs += used;
+
+    if (state.timeMs >= timeLimit) {
+      state.status = 'won';
+      events.push({ type: 'goal' });
+      break;
+    }
+    state.riseTimer += used;
+    if (state.riseTimer >= riseMs) {
+      // It lands like any junk: on the next lock that clears nothing, unless cancelled first.
+      state.riseTimer = 0;
+      state.pendingJunk = [...state.pendingJunk, 1];
+    }
 
     if (grounded) {
       state.gravityTimer = 0;
@@ -232,7 +258,8 @@ function shift(state: GameState, dx: number): void {
 function rotate(state: GameState, turns: 1 | 3): void {
   const from = state.piece.rotation;
   const to = ((from + turns) % 4) as Rotation;
-  for (const [dx, dy] of kicks(state.piece.kind, from, to)) {
+  const offsets = kicks(state.piece.kind, from, to);
+  for (const [dx, dy] of state.rules.wallKicks ? offsets : offsets.slice(0, 1)) {
     const moved = { ...state.piece, rotation: to, x: state.piece.x + dx, y: state.piece.y + dy };
     if (tryPlace(state, moved)) {
       state.rotated = true;
@@ -258,7 +285,7 @@ function tryPlace(state: GameState, piece: ActivePiece): boolean {
 }
 
 function usePocket(state: GameState, events: GameEvent[]): void {
-  if (state.pocketUsed) return;
+  if (state.pocketUsed || !state.rules.pocket) return;
   const stored = state.pocket;
   state.pocket = { kind: state.piece.kind, pearl: state.piece.pearl };
   if (stored) spawn(state, stored, events);
@@ -302,9 +329,13 @@ function refillQueue(state: GameState): void {
       return value;
     };
     const bag: PieceSpec[] = PIECE_KINDS.map((kind) => ({ kind, pearl: -1 }));
-    for (let i = bag.length - 1; i > 0; i--) {
-      const j = roll(i + 1);
-      [bag[i], bag[j]] = [bag[j]!, bag[i]!];
+    if (state.rules.bag) {
+      for (let i = bag.length - 1; i > 0; i--) {
+        const j = roll(i + 1);
+        [bag[i], bag[j]] = [bag[j]!, bag[i]!];
+      }
+    } else {
+      for (let i = 0; i < bag.length; i++) bag[i] = { kind: PIECE_KINDS[roll(PIECE_KINDS.length)]!, pearl: -1 };
     }
     const plain = bag.map((_, i) => i);
     for (let n = 0; n < Math.min(state.rules.pearlsPerBag, bag.length); n++) {
@@ -323,7 +354,7 @@ function lockPiece(state: GameState, events: GameEvent[]): void {
   const tspin = isTSpin(state);
   events.push({ type: 'lock', cells, tspin });
 
-  const cleared = clearFullRows(merge(state.board, state.piece));
+  const cleared = clearFullRows(merge(state.board, state.piece, ++state.locks));
   state.board = cleared.board;
   const count = cleared.rows.length;
   let attack = 0;
@@ -332,7 +363,8 @@ function lockPiece(state: GameState, events: GameEvent[]): void {
     state.chain++;
     state.rowsCleared += count;
     state.pearls += cleared.pearls;
-    state.score += rules.rowScore[count]! + state.chain * rules.chainScore;
+    const multiplier = state.variant?.scoreMultiplier?.(state) ?? 1;
+    state.score += (rules.rowScore[count]! + state.chain * rules.chainScore) * multiplier;
     attack = rules.rowJunk[count]! + rules.chainJunk[Math.min(state.chain, rules.chainJunk.length - 1)]!;
     events.push({ type: 'clear', rows: cleared.rows, cells: cleared.cells, chain: state.chain, pearls: cleared.pearls, tspin });
   } else {

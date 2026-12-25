@@ -1,0 +1,11 @@
+.themes-tab { display: flex; gap: 12px; height: 100%; }
+.theme-lists { flex: 0 0 38%; display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; text-align: left; }
+.theme-lists h2 { margin: 0; }
+.theme-lists button { width: 100%; padding: 6px 10px; font-size: 14px; text-align: left; }
+.theme-lists .theme-header { display: flex; justify-content: space-between; align-items: center; font-weight: 700; }
+.theme-header::after { content: '▸'; }
+.theme-header[aria-expanded='true']::after { content: '▾'; }
+.theme-lists ul { margin: 4px 0 0; padding: 3px; list-style: none; border: 1px solid #2f6cab; border-radius: 10px; }
+.theme-lists li + li { margin-top: 4px; }
+.theme-preview { flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; border: 1px solid #2f6cab; border-radius: 10px; background: #030c22; }
+.theme-preview canvas { width: 100%; height: 100%; object-fit: contain; }
