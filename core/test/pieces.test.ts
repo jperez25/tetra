@@ -54,7 +54,7 @@ describe('movement', () => {
     const ghost = ghostY(state);
     expect(pieceCells({ ...state.piece, y: ghost }).map(([, y]) => y)).toEqual([21, 21, 22, 22]);
     const dropped = step(state, 'hardDrop');
-    expect(dropped.events[0]).toEqual({ type: 'lock', cells: pieceCells({ ...state.piece, y: ghost }), tspin: false });
+    expect(dropped.events[0]).toEqual({ type: 'lock', kind: state.piece.kind, cells: pieceCells({ ...state.piece, y: ghost }), tspin: false });
     expect(dropped.state.score).toBe((ghost - 2) * 2);
   });
 
@@ -86,7 +86,7 @@ describe('queue and pocket', () => {
       const kinds: string[] = [];
       for (let i = 0; i < 6; i++) {
         kinds.push(state.piece.kind);
-        if (junk && i === 0) state = { ...state, pendingJunk: [1] };
+        if (junk && i === 0) state = { ...state, pendingJunk: [{ rows: 1, at: 0 }] };
         state = step(state, 'hardDrop').state;
       }
       return kinds.join('');

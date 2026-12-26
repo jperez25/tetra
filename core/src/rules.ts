@@ -11,6 +11,8 @@ export interface Rules {
   hardDrop: boolean;
   ghost: boolean;
   wallKicks: boolean;
+  /** T-spins earn their own points and junk. */
+  tSpins: boolean;
   /** Deal in shuffled bags of 7; off, every piece is drawn at random. */
   bag: boolean;
 
@@ -36,6 +38,16 @@ export interface Rules {
   softDropScore: number;
   hardDropScore: number;
 
+  /** A T-spin's points, in place of `rowScore`, by rows cleared (0-3). */
+  tSpinScore: number[];
+  /** The same for a T-spin Mini (0-1 rows). */
+  miniScore: number[];
+  /** Junk sent by a T-spin, in place of `rowJunk`, by rows cleared. */
+  tSpinJunk: number[];
+  miniJunk: number[];
+  /** Extra junk when a four row clear or T-spin follows another, with no other clear between. */
+  backToBackJunk: number;
+
   /** Junk sent, indexed by rows cleared at once (0-4). */
   rowJunk: number[];
   /** Extra junk, indexed by chain length (0 = first clear). Last entry repeats. */
@@ -43,6 +55,12 @@ export interface Rules {
   /** Bonus for a clear that leaves the board completely empty (a perfect clear). */
   perfectClearScore: number;
   perfectClearJunk: number;
+  /** How long incoming junk is shown as a warning before it can land. */
+  junkDelayMs: number;
+  /** Game time when solid rock starts rising, to force an end. 0 = never. */
+  suddenDeathMs: number;
+  /** Time between those rows. */
+  suddenDeathEveryMs: number;
   /** Whether your attacks first cancel junk waiting to land on you. */
   junkCancels: boolean;
 }
@@ -57,6 +75,7 @@ export const DEFAULT_RULES: Rules = {
   hardDrop: true,
   ghost: true,
   wallKicks: true,
+  tSpins: true,
   bag: true,
 
   gravityMs: 800,
@@ -77,9 +96,21 @@ export const DEFAULT_RULES: Rules = {
   softDropScore: 1,
   hardDropScore: 2,
 
+  tSpinScore: [100, 800, 1200, 1600],
+  miniScore: [100, 200],
+  tSpinJunk: [0, 2, 4, 6],
+  miniJunk: [0, 1],
+  backToBackJunk: 2,
+
   rowJunk: [0, 0, 1, 2, 4],
   chainJunk: [0, 1, 1, 2, 2, 3],
   perfectClearScore: 3000,
   perfectClearJunk: 6,
+  junkDelayMs: 2500,
+  suddenDeathMs: 0,
+  suddenDeathEveryMs: 5000,
   junkCancels: true,
 };
+
+/** What a match against an opponent changes, so that it cannot go on for ever. */
+export const VERSUS_RULES: Partial<Rules> = { suddenDeathMs: 120_000 };

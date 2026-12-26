@@ -41,7 +41,7 @@ describe('effects', () => {
 });
 
 const bombs = (reduced = false) => new Effects(reduced, () => 0.5, 'bombs');
-const lock = (tspin: boolean): GameEvent => ({ type: 'lock', cells: [[3, 18], [4, 18], [5, 18], [4, 19]], tspin });
+const lock = (tspin: boolean): GameEvent => ({ type: 'lock', kind: 'T', cells: [[3, 18], [4, 18], [5, 18], [4, 19]], tspin });
 const cleared = (count: number, tspin = false): GameEvent => ({
   ...clear,
   rows: Array.from({ length: count }, (_, i) => 20 - count + i),

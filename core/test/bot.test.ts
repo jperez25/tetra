@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Bot, BOT_LEVELS, findPlacements, type BotLevel } from '../src/bot';
+import { Bot, botLevel, findPlacements, type BotLevel } from '../src/bot';
 import { step } from '../src/game';
 import { setup } from './helpers';
 
@@ -41,28 +41,42 @@ describe('placements', () => {
 
 describe('bot', () => {
   it('fills an obvious gap', () => {
-    const bot = new Bot({ seed: 1 }, BOT_LEVELS.medium);
+    const bot = new Bot({ seed: 1 }, botLevel(4));
     bot.state = setup(Array<string>(4).fill('.#########'), { kind: 'I', rotation: 0, x: 2, y: 2 });
     bot.runTo(5000);
     expect(bot.state.rowsCleared).toBeGreaterThanOrEqual(4);
   });
 
   it('plays the same game twice from one seed', () => {
-    expect(solo(BOT_LEVELS.easy, 5, 30000).bot.state).toEqual(solo(BOT_LEVELS.easy, 5, 30000).bot.state);
+    expect(solo(botLevel(1), 5, 30000).bot.state).toEqual(solo(botLevel(1), 5, 30000).bot.state);
   });
 
-  it('survives and clears rows on hard', () => {
-    const { bot, locks } = solo(BOT_LEVELS.hard, 3, 60000);
-    expect(bot.state.status).toBe('playing');
-    expect(locks).toBeGreaterThan(80);
-    expect(bot.state.rowsCleared).toBeGreaterThan(30);
+  it('places pieces at its level speed', () => {
+    for (const [level, pps] of [[1, 0.4], [5, 1.1], [9, 2.3]] as const) {
+      expect(botLevel(level).pps).toBe(pps);
+      expect(solo(botLevel(level), 3, 30000).locks / 30).toBeCloseTo(pps, 0);
+    }
   }, 30_000);
 
-  it('gets stronger with each level', () => {
-    const rows = (level: BotLevel) =>
-      [1, 2, 3].reduce((sum, seed) => sum + solo(level, seed, 45000).bot.state.rowsCleared, 0);
-    const [easy, medium, hard] = [rows(BOT_LEVELS.easy), rows(BOT_LEVELS.medium), rows(BOT_LEVELS.hard)];
-    expect(medium).toBeGreaterThan(easy);
-    expect(hard).toBeGreaterThan(medium);
+  it('survives and clears rows at level 10', () => {
+    const { bot, locks } = solo(botLevel(10), 3, 60000);
+    expect(bot.state.status).toBe('playing');
+    expect(locks).toBeGreaterThan(150);
+    expect(bot.state.rowsCleared).toBeGreaterThan(50);
+  }, 60_000);
+
+  it('takes a T-spin double when it knows how', () => {
+    const bot = new Bot({ seed: 1 }, botLevel(10));
+    bot.state = setup(['##........', '#...######', '##.#######'], { kind: 'T', pearl: -1, rotation: 0, x: 4, y: 2 });
+    const spins = bot.runTo(400).filter((e) => e.type === 'clear' && e.tspin);
+    expect(spins).toHaveLength(1);
+  });
+
+  it('gets stronger up the levels', () => {
+    const rows = (level: number) =>
+      [1, 2, 3].reduce((sum, seed) => sum + solo(botLevel(level), seed, 45000).bot.state.rowsCleared, 0);
+    const [low, middle, high] = [rows(1), rows(4), rows(8)];
+    expect(middle).toBeGreaterThan(low);
+    expect(high).toBeGreaterThan(middle);
   }, 60_000);
 });

@@ -1,5 +1,5 @@
 import {
-  DEFAULT_RULES, ghostY, nextPieces, pieceCells, pieceShapes,
+  DEFAULT_RULES, ghostY, nextPieces, pieceCells, PIECE_KINDS, pieceShapes,
   type Board, type Cell, type GameState, type PieceSpec, type Shape,
 } from '../../core/src';
 import { BANNER_MS, FLASH_MS, FLIGHT_MS, GLARE_MS, PERFECT_MS, POP_MS, RUBBLE_GRAVITY, SURGE_MS, type Effects } from './fx';
@@ -7,6 +7,7 @@ import type { Session } from './session';
 import { BOMB_CENTER, bomb, COLORS, glow, pearl, pebble, setPearl, type Material } from './sprites';
 import type { PieceTheme, GridTheme } from './themes';
 import { friendlyBoard, friendlyCabinet, friendlyPanel, friendlyScoreBar, outlinedText } from './themes/friendly';
+import { pixelText, retroBlock, retroPanel } from './themes/retro';
 import { mountainBoard, mountainPanel, rockBlock, ROCK_COLORS } from './themes/mountain';
 import { bunkerBoard, bunkerPanel } from './themes/bunker';
 import { glassBlock } from './themes/glass';
@@ -22,17 +23,20 @@ export interface Look {
 
 const CELL = 32;
 const SIDE = 128;
+/** Room between the board and the right column for the junk thermometer. */
+const METER = 24;
 /** Space above and below the board for its frame. */
 const MARGIN = 6;
-export const VIEW_WIDTH = SIDE * 2 + CELL * DEFAULT_RULES.width;
+export const VIEW_WIDTH = SIDE * 2 + CELL * DEFAULT_RULES.width + METER;
 export const VIEW_HEIGHT = CELL * DEFAULT_RULES.height + MARGIN * 2;
-/** The Friendly grid adds a score bar across the top, and a rim of cabinet below the well. */
+/** Space for that bar. The Friendly grid also adds a rim of cabinet below the well. */
 const SCORE_BAR = 50;
 const RIM = 10;
-const headroom = (grid: GridTheme) => (grid === 'friendly' ? SCORE_BAR : 0);
+/** Friendly and Retro both have a bar across the top. */
+const headroom = (grid: GridTheme) => (grid === 'friendly' || grid === 'retro' ? SCORE_BAR : 0);
 export const viewHeight = (grid: GridTheme) => VIEW_HEIGHT + headroom(grid) + (grid === 'friendly' ? RIM : 0);
 const RIVAL_CELL = 20;
-const RIVAL_WIDTH = RIVAL_CELL * DEFAULT_RULES.width + 24;
+const RIVAL_WIDTH = RIVAL_CELL * DEFAULT_RULES.width + 36;
 export const viewWidth = (versus: boolean) => VIEW_WIDTH + (versus ? RIVAL_WIDTH : 0);
 
 type Ctx = CanvasRenderingContext2D;
@@ -44,10 +48,12 @@ export function stone(ctx: Ctx, look: Look, x: number, y: number, size: number, 
     if (hasPearl) ctx.drawImage(pearl(), x + size * 0.22, y + size * 0.22, size * 0.56, size * 0.56);
     return;
   }
-  if (look.pieces === 'glass' || look.pieces === 'solid' || look.pieces === 'mountain' || look.pieces === 'void') {
-    const block = { glass: glassBlock, solid: solidBlock, mountain: rockBlock, void: voidBlock }[look.pieces];
+  if (look.pieces === 'glass' || look.pieces === 'solid' || look.pieces === 'mountain' || look.pieces === 'void' || look.pieces === 'retro') {
+    const block = { glass: glassBlock, solid: solidBlock, mountain: rockBlock, void: voidBlock, retro: retroBlock }[look.pieces];
     ctx.drawImage(block(material), x, y, size, size);
-    if (hasPearl) ctx.drawImage(pearl(), x + size * 0.12, y + size * 0.12, size * 0.76, size * 0.76);
+    // Retro blocks have pale middles, so their pearl gets the dark setting.
+    const face = look.pieces === 'retro' ? setPearl : pearl;
+    if (hasPearl) ctx.drawImage(face(), x + size * 0.12, y + size * 0.12, size * 0.76, size * 0.76);
     return;
   }
   if (look.pieces === 'bomb') {
@@ -58,6 +64,22 @@ export function stone(ctx: Ctx, look: Look, x: number, y: number, size: number, 
   }
   ctx.drawImage(pebble(material), x, y, size, size);
   if (hasPearl) ctx.drawImage(pearl(), x + size * 0.12, y + size * 0.12, size * 0.76, size * 0.76);
+}
+
+/** Sudden death rock looks the same in every theme: a flat grey slab with a cross cut in it. */
+function solidRock(ctx: Ctx, x: number, y: number, size: number) {
+  ctx.fillStyle = '#4a4f55';
+  ctx.fillRect(x, y, size, size);
+  ctx.fillStyle = '#8d939b';
+  ctx.fillRect(x + 1, y + 1, size - 2, size - 2);
+  ctx.strokeStyle = '#5d636b';
+  ctx.lineWidth = Math.max(1.5, size * 0.09);
+  ctx.beginPath();
+  ctx.moveTo(x + size * 0.25, y + size * 0.25);
+  ctx.lineTo(x + size * 0.75, y + size * 0.75);
+  ctx.moveTo(x + size * 0.75, y + size * 0.25);
+  ctx.lineTo(x + size * 0.25, y + size * 0.75);
+  ctx.stroke();
 }
 
 function label(ctx: Ctx, text: string, x: number, y: number, size = 13, color = '#a9d3e4') {
@@ -98,6 +120,8 @@ export function joined(board: Board, x: number, y: number, cell: Cell): Shape | 
 export function drawBoard(
   ctx: Ctx, state: GameState, fx: Effects, now: number,
   left: number, top: number, size: number, look: Look,
+  /** Shows the junk meter even while it is empty, for games where junk can be sent. */
+  meter = false,
 ) {
   const { width, height, hiddenRows } = state.rules;
   const px = (x: number) => left + x * size;
@@ -112,6 +136,8 @@ export function drawBoard(
     mountainBoard(ctx, left, top, size, width, height);
   } else if (look.grid === 'void') {
     voidBoard(ctx, left, top, size, width, height);
+  } else if (look.grid === 'retro') {
+    retroPanel(ctx, left, top, width * size, height * size);
   } else if (look.grid === 'friendly') {
     friendlyBoard(ctx, left, top, size, width, height);
   } else {
@@ -138,12 +164,14 @@ export function drawBoard(
   state.board.forEach((row, y) => {
     const drawY = y + fx.offset(y, now);
     row.forEach((c, x) => {
-      if (c && drawY > hiddenRows - 1) stone(ctx, look, px(x), py(drawY), size, c.kind, c.pearl, joined(state.board, x, y, c));
+      if (c?.solid && drawY > hiddenRows - 1) solidRock(ctx, px(x), py(drawY), size);
+      else if (c && drawY > hiddenRows - 1) stone(ctx, look, px(x), py(drawY), size, c.kind, c.pearl, joined(state.board, x, y, c));
     });
   });
 
   if (state.status === 'playing') {
-    const color = (look.pieces === 'mountain' ? ROCK_COLORS : COLORS)[state.piece.kind];
+    const color = look.pieces === 'retro' ? '#a894ff'
+      : (look.pieces === 'mountain' ? ROCK_COLORS : COLORS)[state.piece.kind];
     const ghost = state.rules.ghost ? pieceCells({ ...state.piece, y: ghostY(state) }) : [];
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
@@ -151,7 +179,7 @@ export function drawBoard(
       ctx.beginPath();
       // Bombs get a round ghost that follows their shape.
       if (bombs) ctx.arc(px(x) + size * BOMB_CENTER.x, py(y) + size * BOMB_CENTER.y, size * 0.36, 0, Math.PI * 2);
-      else ctx.roundRect(px(x) + 3, py(y) + 3, size - 6, size - 6, look.pieces === 'void' ? 0 : size / 4);
+      else ctx.roundRect(px(x) + 3, py(y) + 3, size - 6, size - 6, look.pieces === 'void' || look.pieces === 'retro' ? 0 : size / 4);
       ctx.globalAlpha = 0.16;
       ctx.fillStyle = color;
       ctx.fill();
@@ -165,7 +193,7 @@ export function drawBoard(
     });
   }
 
-  if (fx.flash && now - fx.flash.born < FLASH_MS && !(fx.style === 'bombs' && fx.reduced)) {
+  if (fx.flash && now - fx.flash.born < FLASH_MS && fx.style !== 'retro' && !(fx.style === 'bombs' && fx.reduced)) {
     ctx.fillStyle = `rgba(255,255,255,${(bombs ? 0.4 : 0.55) * (1 - (now - fx.flash.born) / FLASH_MS)})`;
     for (const [x, y] of fx.flash.cells) {
       if (!bombs) {
@@ -180,12 +208,15 @@ export function drawBoard(
 
   // Cleared pieces swell, glow and vanish. Rocks sit whole until their turn to break.
   const rocks = fx.style === 'mountain';
+  // Retro cells stay whole until the wipe reaches them, then are gone.
+  const wiped = fx.style === 'retro';
   for (const pop of fx.pops) {
     // Bombs further from the middle of a row wait their turn.
     const t = Math.max(0, now - pop.born) / POP_MS;
-    const grown = size * (fx.reduced || rocks ? 1 : 1 + t * 0.5);
+    const grown = size * (fx.reduced || rocks || wiped ? 1 : 1 + t * 0.5);
     // With rubble flying, the whole stone is gone as soon as it breaks.
-    ctx.globalAlpha = Math.max(0, rocks && !fx.reduced ? (now < pop.born ? 1 : 1 - t * 4) : 1 - t);
+    if (wiped && !fx.reduced && now >= pop.born) continue;
+    ctx.globalAlpha = wiped && !fx.reduced ? 1 : Math.max(0, rocks && !fx.reduced ? (now < pop.born ? 1 : 1 - t * 4) : 1 - t);
     stone(ctx, look, px(pop.x) - (grown - size) / 2, py(pop.y) - (grown - size) / 2, grown, pop.cell.kind, pop.cell.pearl, pop.cell.body);
     // The white square would show round pieces and snakes as tiles.
     if (fx.style !== 'bubbles' || bombs || look.pieces === 'snake') continue;
@@ -235,13 +266,49 @@ export function drawBoard(
   }
   ctx.globalAlpha = 1;
 
-  // Junk waiting to rise, as a red bar beside the board.
-  const rows = Math.min(height, state.pendingJunk.reduce((a, b) => a + b, 0));
-  ctx.fillStyle = '#ff5c6c';
-  ctx.fillRect(left - 11, py(state.board.length) - rows * size, 5, rows * size);
+  drawJunkMeter(ctx, state, left + width * size + 5, top, height, size, meter);
 
   if (fx.perfect) {
     drawPerfectBanner(ctx, now - fx.perfect.born, fx.reduced, left + (width * size) / 2, top + height * size * 0.17, width * size, size);
+  }
+}
+
+/**
+ * Incoming junk as a thermometer beside the board: one grid row of red for each row of junk,
+ * with a thin gap between one attack and the next.
+ */
+function drawJunkMeter(ctx: Ctx, state: GameState, x: number, top: number, height: number, size: number, always: boolean) {
+  if (!always && !state.pendingJunk.length) return;
+  const bulb = size * 0.34;
+  const w = size * 0.44;
+  const middle = x + bulb;
+  const center = top + height * size - bulb;
+  const row = (center - top) / height;
+  // Glass first: the outline of tube and bulb together, then the empty inside over it.
+  const glass = (grow: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.roundRect(middle - w / 2 - grow, top - grow, w + grow * 2, center - top + grow, w / 2 + grow);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(middle, center, bulb + grow, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  glass(1.5, '#c3ced8');
+  glass(0, '#10151c');
+  ctx.fillStyle = '#ff3b4e';
+  ctx.beginPath();
+  ctx.arc(middle, center, bulb - 2, 0, Math.PI * 2);
+  ctx.fill();
+
+  const rows = Math.min(height, state.pendingJunk.reduce((sum, junk) => sum + junk.rows, 0));
+  // Reaches into the bulb, so the two read as one.
+  if (rows) ctx.fillRect(middle - w / 2 + 2, center - rows * row, w - 4, rows * row);
+  ctx.fillStyle = '#10151c';
+  let used = 0;
+  for (const junk of state.pendingJunk) {
+    used += junk.rows;
+    if (used < rows) ctx.fillRect(middle - w / 2 + 2, center - used * row - 1, w - 4, 2);
   }
 }
 
@@ -369,12 +436,76 @@ function drawRubble(
   }
 }
 
+/** The Retro screen: lines across the top, piece counts on the left, scores and what is next on
+ * the right. Returns where the pearl counter goes. */
+function retroScreen(
+  ctx: Ctx, look: Look, state: GameState, fx: Effects, stats: [string, string][], best: number | undefined,
+  { leftX, rightX, top }: { leftX: number; rightX: number; top: number },
+  preview: (spec: PieceSpec, centerX: number, y: number, dim?: boolean, size?: number) => void,
+): number {
+  const boardWidth = state.rules.width * CELL;
+  const box = (center: number, y: number, h: number, title = '') => {
+    retroPanel(ctx, center - 50, y + 6, 100, h - 12);
+    if (title) pixelText(ctx, title, center, y + 12, 2, '#fcfcfc', 92);
+  };
+
+  box(leftX, 4, 42);
+  pixelText(ctx, 'RETRO', leftX, 18, 2);
+  retroPanel(ctx, SIDE, 10, boardWidth, 30);
+  pixelText(ctx, `LINES-${String(state.rowsCleared).padStart(3, '0')}`, SIDE + boardWidth / 2, 15, 3);
+
+  const digits = (value: number) => String(value).padStart(6, '0');
+  box(rightX, 4, best === undefined ? 62 : 112);
+  let y = 16;
+  for (const [name, value] of [['TOP', best && Math.max(best, state.score)], ['SCORE', state.score]] as const) {
+    if (value === undefined) continue;
+    pixelText(ctx, name, rightX, y, 2);
+    pixelText(ctx, digits(value), rightX, y + 20, 2, '#fcfcfc', 92);
+    y += 48;
+  }
+
+  let leftY = top - 6;
+  if (state.rules.pocket) {
+    box(leftX, leftY, 86, 'POCKET');
+    if (state.pocket) preview(state.pocket, leftX, leftY + 36, state.pocketUsed, 18);
+    leftY += 96;
+  }
+  box(leftX, leftY, 260, 'STATS');
+  PIECE_KINDS.forEach((kind, i) => {
+    const rowY = leftY + 40 + i * 30;
+    preview({ kind, pearl: -1 }, leftX - 22, rowY, false, 10);
+    // The piece in play counts too.
+    const count = (fx.placed[kind] ?? 0) + (state.status === 'playing' && state.piece.kind === kind ? 1 : 0);
+    pixelText(ctx, String(count).padStart(3, '0'), leftX + 24, rowY + 3, 2, '#f0605c');
+  });
+  const slotY = leftY + 310;
+  if (state.rules.pearlsPerBag > 0) box(leftX, slotY - 40, 58, 'PEARLS');
+
+  const next = nextPieces(state);
+  let rightY = best === undefined ? 74 : 124;
+  const height = 40 + next.length * 50;
+  box(rightX, rightY, height, 'NEXT');
+  next.forEach((spec, i) => preview(spec, rightX, rightY + 36 + i * 50, false, 18));
+  rightY += height + 8;
+  // Score and rows are already on screen.
+  for (const [name, value] of stats) {
+    if (name === 'SCORE' || (name === 'ROWS' && value === `${state.rowsCleared}`)) continue;
+    box(rightX, rightY, 62, name);
+    pixelText(ctx, value, rightX, rightY + 34, 2, '#fcfcfc', 92);
+    rightY += 70;
+  }
+  return slotY;
+}
+
 export function draw(
   ctx: Ctx, session: Session, fx: Effects, rivalFx: Effects, now: number, stats: [string, string][], look: Look,
+  /** The saved best score, which the Retro screen shows. */
+  best?: number,
 ): void {
   const { state } = session;
   const { width, hiddenRows } = state.rules;
   const friendly = look.grid === 'friendly';
+  const retro = look.grid === 'retro';
   // The Void grid keeps its text and pearl slots grey.
   const plain = look.grid === 'void';
   const ink = plain ? '#8a8a8a' : undefined;
@@ -393,11 +524,10 @@ export function draw(
     const side = fx.shakeSize > 6 ? Math.sin(shake * Math.PI * 6) * push * 0.4 : 0;
     ctx.translate(side, Math.sin(shake * Math.PI * 4) * push);
   }
-  drawBoard(ctx, state, fx, now, SIDE, top, CELL, look);
+  drawBoard(ctx, state, fx, now, SIDE, top, CELL, look, !!session.opponent);
   ctx.restore();
 
-  const preview = (spec: PieceSpec, centerX: number, y: number, dim = false) => {
-    const size = 21;
+  const preview = (spec: PieceSpec, centerX: number, y: number, dim = false, size = 21) => {
     const cells = pieceCells({ ...spec, rotation: 0, x: 0, y: 0 });
     const xs = cells.map(([x]) => x);
     const ys = cells.map(([, cy]) => cy);
@@ -411,7 +541,7 @@ export function draw(
   };
 
   // Friendly boxes sit further in, clear of the cabinet's edge.
-  const inset = friendly ? 0 : 4;
+  const inset = friendly ? 0 : retro ? 2 : 4;
   const leftX = SIDE / 2 - inset;
   const rightX = VIEW_WIDTH - SIDE / 2 + inset;
   const pearls = state.rules.pearlsPerBag > 0;
@@ -419,7 +549,9 @@ export function draw(
   // Where the pearl counter goes.
   let slotY = top + 338;
 
-  if (friendly) {
+  if (retro) {
+    slotY = retroScreen(ctx, look, state, fx, stats, best, { leftX, rightX, top }, preview);
+  } else if (friendly) {
     if (state.rules.pocket) {
       friendlyPanel(ctx, leftX - 52, top + 4, 104, 92, 'POCKET');
       if (state.pocket) preview(state.pocket, leftX, top + 34, state.pocketUsed);
@@ -462,7 +594,7 @@ export function draw(
   const gap = friendly ? 17 : 20;
   const slotX = (i: number) => leftX + (i - 2) * gap;
   for (let i = 0; pearls && i < state.rules.pearlsPerSurge; i++) {
-    ctx.fillStyle = plain ? '#2a2a2a' : '#17425c';
+    ctx.fillStyle = plain || retro ? '#2a2a2a' : '#17425c';
     ctx.beginPath();
     ctx.arc(slotX(i), slotY, 7, 0, Math.PI * 2);
     ctx.fill();
@@ -482,8 +614,9 @@ export function draw(
     const rival = session.opponent.state;
     const left = VIEW_WIDTH + 12;
     if (friendly) outlinedText(ctx, 'COMPUTER', left + (width * RIVAL_CELL) / 2, top + 16, 15, '#ffd83d');
+    else if (retro) pixelText(ctx, 'COMPUTER', left + (width * RIVAL_CELL) / 2, top + 4, 2);
     else label(ctx, 'COMPUTER', left + (width * RIVAL_CELL) / 2, top + 12, 13, ink);
-    drawBoard(ctx, rival, rivalFx, now, left, top + 26, RIVAL_CELL, look);
+    drawBoard(ctx, rival, rivalFx, now, left, top + 26, RIVAL_CELL, look, true);
   }
 
   const middle = SIDE + (width * CELL) / 2;
@@ -493,9 +626,10 @@ export function draw(
     ctx.lineJoin = 'round';
     ctx.lineWidth = 6;
     ctx.strokeStyle = plain ? '#000000' : 'rgba(3,24,40,0.85)';
-    ctx.strokeText(text, middle, y);
+    // Long banners are squeezed to stay over the board.
+    ctx.strokeText(text, middle, y, width * CELL - 8);
     ctx.fillStyle = plain ? '#ffffff' : '#f4fdff';
-    ctx.fillText(text, middle, y);
+    ctx.fillText(text, middle, y, width * CELL - 8);
   };
   if (session.countdownMs > 0) {
     outlined(`${Math.ceil(session.countdownMs / 500)}`, top + 220, 80);

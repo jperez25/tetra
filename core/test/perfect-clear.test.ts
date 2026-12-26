@@ -42,7 +42,7 @@ describe('perfect clear', () => {
   });
 
   it('uses its junk to cancel incoming junk first', () => {
-    const { state, events } = drop(setup(QUAD, verticalI(9), { pendingJunk: [3] }));
+    const { state, events } = drop(setup(QUAD, verticalI(9), { pendingJunk: [{ rows: 3, at: 0 }] }));
     expect(state.pendingJunk).toEqual([]);
     expect(attack(events)).toBe(rowJunk[4]! + perfectClearJunk - 3);
   });

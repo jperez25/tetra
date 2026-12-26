@@ -1,5 +1,5 @@
-import { addJunk, clearFullRows, collides, emptyBoard, merge, removeBottomRows, type Board } from './board';
-import { boxSize, kicks, pieceCells, PIECE_KINDS, type ActivePiece, type PieceSpec, type Rotation } from './pieces';
+import { addJunk, addSolid, solidRows, clearFullRows, collides, emptyBoard, merge, removeBottomRows, type Board } from './board';
+import { boxSize, kicks, pieceCells, PIECE_KINDS, type ActivePiece, type PieceKind, type PieceSpec, type Rotation } from './pieces';
 import { randomInt } from './rng';
 import { DEFAULT_RULES, type Rules } from './rules';
 
@@ -7,10 +7,12 @@ export const ACTIONS = ['left', 'right', 'rotateCw', 'rotateCcw', 'softDrop', 'h
 export type Action = (typeof ACTIONS)[number];
 
 export type GameEvent =
-  | { type: 'lock'; cells: (readonly [number, number])[]; tspin: boolean }
-  | { type: 'clear'; rows: number[]; cells: Board; chain: number; pearls: number; tspin: boolean }
-  /** `cells` are the removed bottom rows. */
-  | { type: 'surge'; cells: Board }
+  | { type: 'lock'; kind: PieceKind; cells: (readonly [number, number])[]; tspin: boolean; mini?: boolean }
+  | { type: 'clear'; rows: number[]; cells: Board; chain: number; pearls: number; tspin: boolean; mini?: boolean; backToBack?: boolean }
+  /** `cells` are the removed bottom rows; `below` counts solid rows left under them. */
+  | { type: 'surge'; cells: Board; below?: number }
+  /** Sudden death rows rose. */
+  | { type: 'solid'; rows: number }
   /** A clear or Surge left the board completely empty. */
   | { type: 'perfectClear' }
   | { type: 'attack'; rows: number }
@@ -37,6 +39,13 @@ export interface Variant {
   isWon?(state: GameState): boolean;
 }
 
+/** One attack on its way. */
+export interface Junk {
+  rows: number;
+  /** The game time its warning ends, after which it can land. */
+  at: number;
+}
+
 export interface GameState {
   rules: Rules;
   variant: Variant | null;
@@ -46,6 +55,10 @@ export interface GameState {
   locks: number;
   /** Whether the last thing to move the active piece was a rotation. */
   rotated: boolean;
+  /** Whether that rotation needed the last, longest wall kick. */
+  longKick: boolean;
+  /** The last clear was four rows or a T-spin, so another earns the back-to-back bonus. */
+  backToBack: boolean;
   /** Row goal (20 for sprint); null means play until topping out. */
   goalRows: number | null;
   status: 'playing' | 'lost' | 'won';
@@ -60,8 +73,8 @@ export interface GameState {
   /** -1 when no chain is running; 0 after the first clear of a chain. */
   chain: number;
   pearls: number;
-  /** Incoming junk batches, waiting for a lock that clears nothing. */
-  pendingJunk: number[];
+  /** Incoming junk, oldest first. Each lands on the first lock that clears nothing after its warning. */
+  pendingJunk: Junk[];
 
   timeMs: number;
   gravityTimer: number;
@@ -96,6 +109,8 @@ export function createGame(options: GameOptions): GameState {
     data: {},
     locks: 0,
     rotated: false,
+    longKick: false,
+    backToBack: false,
     goalRows: options.goalRows ?? variant?.goalRows ?? null,
     status: 'playing',
     board: emptyBoard(rules.width, rules.height + rules.hiddenRows),
@@ -187,9 +202,9 @@ export function advance(previous: GameState, ms: number): Result {
     }
     state.riseTimer += used;
     if (state.riseTimer >= riseMs) {
-      // It lands like any junk: on the next lock that clears nothing, unless cancelled first.
+      // It is warned of and lands like any junk, unless cancelled first.
       state.riseTimer = 0;
-      state.pendingJunk = [...state.pendingJunk, 1];
+      queueJunk(state, 1);
     }
 
     if (grounded) {
@@ -210,7 +225,13 @@ export function advance(previous: GameState, ms: number): Result {
 /** Queues junk sent by an opponent. */
 export function receiveJunk(previous: GameState, rows: number): GameState {
   if (previous.status !== 'playing' || !Number.isInteger(rows) || rows <= 0) return previous;
-  return { ...previous, pendingJunk: [...previous.pendingJunk, rows] };
+  const state = { ...previous };
+  queueJunk(state, rows);
+  return state;
+}
+
+function queueJunk(state: GameState, rows: number): void {
+  state.pendingJunk = [...state.pendingJunk, { rows, at: state.timeMs + state.rules.junkDelayMs }];
 }
 
 /** The y the active piece would land on: used for the ghost preview and hard drop. */
@@ -259,10 +280,11 @@ function rotate(state: GameState, turns: 1 | 3): void {
   const from = state.piece.rotation;
   const to = ((from + turns) % 4) as Rotation;
   const offsets = kicks(state.piece.kind, from, to);
-  for (const [dx, dy] of state.rules.wallKicks ? offsets : offsets.slice(0, 1)) {
+  for (const [i, [dx, dy]] of (state.rules.wallKicks ? offsets : offsets.slice(0, 1)).entries()) {
     const moved = { ...state.piece, rotation: to, x: state.piece.x + dx, y: state.piece.y + dy };
     if (tryPlace(state, moved)) {
       state.rotated = true;
+      state.longKick = i === 4;
       return;
     }
   }
@@ -351,39 +373,55 @@ function lockPiece(state: GameState, events: GameEvent[]): void {
   const { rules } = state;
   const cells = pieceCells(state.piece);
   const aboveBoard = cells.every(([, y]) => y < rules.hiddenRows);
-  const tspin = isTSpin(state);
-  events.push({ type: 'lock', cells, tspin });
+  const spin = tSpinKind(state);
+  const tspin = spin !== null;
+  events.push({ type: 'lock', kind: state.piece.kind, cells, tspin, ...(spin === 'mini' && { mini: true }) });
 
   const cleared = clearFullRows(merge(state.board, state.piece, ++state.locks));
   state.board = cleared.board;
   const count = cleared.rows.length;
   let attack = 0;
 
+  const multiplier = () => state.variant?.scoreMultiplier?.(state) ?? 1;
   if (count > 0) {
     state.chain++;
     state.rowsCleared += count;
     state.pearls += cleared.pearls;
-    const multiplier = state.variant?.scoreMultiplier?.(state) ?? 1;
-    state.score += (rules.rowScore[count]! + state.chain * rules.chainScore) * multiplier;
-    attack = rules.rowJunk[count]! + rules.chainJunk[Math.min(state.chain, rules.chainJunk.length - 1)]!;
-    events.push({ type: 'clear', rows: cleared.rows, cells: cleared.cells, chain: state.chain, pearls: cleared.pearls, tspin });
+    // A Mini that clears two rows counts as a full T-spin.
+    const mini = spin === 'mini' && count === 1;
+    const difficult = tspin || count === 4;
+    const backToBack = difficult && state.backToBack;
+    state.backToBack = difficult;
+    const points = mini ? rules.miniScore : tspin ? rules.tSpinScore : rules.rowScore;
+    const junk = mini ? rules.miniJunk : tspin ? rules.tSpinJunk : rules.rowJunk;
+    state.score += (points[count]! + state.chain * rules.chainScore) * multiplier();
+    attack = junk[count]! + rules.chainJunk[Math.min(state.chain, rules.chainJunk.length - 1)]!;
+    // A Mini keeps the run going but earns no bonus of its own.
+    if (backToBack && !mini) attack += rules.backToBackJunk;
+    events.push({
+      type: 'clear', rows: cleared.rows, cells: cleared.cells, chain: state.chain, pearls: cleared.pearls, tspin,
+      ...(mini && { mini }), ...(backToBack && { backToBack }),
+    });
   } else {
     state.chain = -1;
     if (aboveBoard) return lose(state, events);
+    if (spin) state.score += (spin === 'mini' ? rules.miniScore : rules.tSpinScore)[0]! * multiplier();
   }
 
   const gone = [...cleared.cells];
   while (state.pearls >= rules.pearlsPerSurge) {
     state.pearls -= rules.pearlsPerSurge;
-    const removed = state.board.slice(state.board.length - rules.surgeRows);
+    const below = solidRows(state.board);
+    const end = state.board.length - below;
+    const removed = state.board.slice(end - rules.surgeRows, end);
     state.board = removeBottomRows(state.board, rules.surgeRows);
     attack += rules.surgeJunk;
     gone.push(...removed);
-    events.push({ type: 'surge', cells: removed });
+    events.push({ type: 'surge', cells: removed, ...(below && { below }) });
   }
 
   // Judged before the variant's hook, which may push new rows in.
-  if (gone.length > 0 && state.board.every((row) => row.every((cell) => cell === null))) {
+  if (gone.length > 0 && state.board.every((row) => row.every((cell) => cell === null || cell.solid))) {
     state.score += rules.perfectClearScore;
     attack += rules.perfectClearJunk;
     events.push({ type: 'perfectClear' });
@@ -404,34 +442,47 @@ function lockPiece(state: GameState, events: GameEvent[]): void {
   }
 
   if (count === 0 && !landJunk(state, events)) return lose(state, events);
+  if (!landSolid(state, events)) return lose(state, events);
 
   state.pocketUsed = false;
   spawnNext(state, events);
 }
 
-/** Three-corner rule: a T that was rotated into place with 3 of its box corners filled. */
-function isTSpin(state: GameState): boolean {
-  const { kind, x, y } = state.piece;
-  if (kind !== 'T' || !state.rotated) return false;
-  const corners = [[0, 0], [2, 0], [0, 2], [2, 2]] as const;
-  return corners.filter(([dx, dy]) => state.board[y + dy]?.[x + dx] !== null).length >= 3;
+/** The corners of the T's box on the side it points to, by rotation. */
+const FRONT = [[0, 1], [1, 3], [2, 3], [0, 2]] as const;
+const CORNERS = [[0, 0], [2, 0], [0, 2], [2, 2]] as const;
+
+/**
+ * What locking the active piece where it is would count as. Three-corner rule: a T rotated into
+ * place with 3 of its box corners filled. It is a Mini unless both corners it points at are
+ * filled, or it got there by the longest wall kick.
+ */
+export function tSpinKind(state: GameState): 'full' | 'mini' | null {
+  const { kind, x, y, rotation } = state.piece;
+  if (!state.rules.tSpins || kind !== 'T' || !state.rotated) return null;
+  const filled = CORNERS.map(([dx, dy]) => state.board[y + dy]?.[x + dx] !== null);
+  if (filled.filter(Boolean).length < 3) return null;
+  return state.longKick || FRONT[rotation].every((corner) => filled[corner]) ? 'full' : 'mini';
 }
 
 function sendAttack(state: GameState, attack: number, events: GameEvent[]): void {
   const pending = state.pendingJunk.slice();
+  // The oldest goes first, warned of or not.
   while (state.rules.junkCancels && attack > 0 && pending.length > 0) {
-    const cancelled = Math.min(attack, pending[0]!);
+    const cancelled = Math.min(attack, pending[0]!.rows);
     attack -= cancelled;
-    pending[0]! -= cancelled;
-    if (pending[0] === 0) pending.shift();
+    pending[0] = { ...pending[0]!, rows: pending[0]!.rows - cancelled };
+    if (pending[0].rows === 0) pending.shift();
   }
   state.pendingJunk = pending;
   if (attack > 0) events.push({ type: 'attack', rows: attack });
 }
 
-/** Inserts all waiting junk; each batch shares one hole. False means it overflowed. */
+/** Inserts the junk whose warning is over; each batch shares one hole. False means it overflowed. */
 function landJunk(state: GameState, events: GameEvent[]): boolean {
-  for (const rows of state.pendingJunk) {
+  const due = state.pendingJunk.filter((junk) => junk.at <= state.timeMs);
+  state.pendingJunk = state.pendingJunk.filter((junk) => junk.at > state.timeMs);
+  for (const { rows } of due) {
     const [hole, seed] = randomInt(state.junkSeed, state.rules.width);
     state.junkSeed = seed;
     const result = addJunk(state.board, rows, hole);
@@ -439,8 +490,19 @@ function landJunk(state: GameState, events: GameEvent[]): boolean {
     events.push({ type: 'junk', rows });
     if (result.overflow) return false;
   }
-  state.pendingJunk = [];
   return true;
+}
+
+/** Raises the sudden death rows owed by now. False means it overflowed. */
+function landSolid(state: GameState, events: GameEvent[]): boolean {
+  const { suddenDeathMs, suddenDeathEveryMs } = state.rules;
+  if (!suddenDeathMs || state.timeMs < suddenDeathMs) return true;
+  const rows = Math.floor((state.timeMs - suddenDeathMs) / suddenDeathEveryMs) + 1 - solidRows(state.board);
+  if (rows <= 0) return true;
+  const result = addSolid(state.board, rows);
+  state.board = result.board;
+  events.push({ type: 'solid', rows });
+  return !result.overflow;
 }
 
 function lose(state: GameState, events: GameEvent[]): void {

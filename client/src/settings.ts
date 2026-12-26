@@ -1,6 +1,6 @@
 import { ALL_SOUNDS_ON, type SoundSettings } from './sounds';
 import { CLEAR_THEMES, GRID_THEMES, PIECE_THEMES, type ClearTheme, type GridTheme, type PieceTheme } from './themes';
-import { ACTIONS, BOT_LEVELS, RANKS, type Action, type Difficulty } from '../../core/src';
+import { ACTIONS, BOT_LEVELS, RANKS, type Action } from '../../core/src';
 
 export type Command = Action | 'pause' | 'restart';
 export type Bindings = Record<Command, string[]>;
@@ -41,7 +41,8 @@ export interface Settings {
   rotateRepeatMs: number;
   /** Which sounds play while `sound` is on. */
   sounds: SoundSettings;
-  difficulty: Difficulty;
+  /** The computer opponent, from 1 up. */
+  botLevel: number;
   sound: boolean;
   reducedEffects: boolean;
   pieceTheme: PieceTheme;
@@ -50,7 +51,7 @@ export interface Settings {
   clearTheme: ClearTheme;
 }
 
-export const DEFAULT_SETTINGS: Settings = { bindings: DEFAULT_BINDINGS, speed: 0, softDropMs: 35, difficulty: 'easy',
+export const DEFAULT_SETTINGS: Settings = { bindings: DEFAULT_BINDINGS, speed: 0, softDropMs: 35, botLevel: 1,
   moveDelayMs: RANKS[0].holdDelayMs,
   moveRepeatMs: RANKS[0].repeatMs,
   rotateRepeatMs: 0,
@@ -103,7 +104,9 @@ export function loadSettings(): Settings {
     ...DEFAULT_SETTINGS,
     ...stored,
     bindings: { ...DEFAULT_BINDINGS, ...stored.bindings },
-    difficulty: stored.difficulty && stored.difficulty in BOT_LEVELS ? stored.difficulty : 'easy',
+    botLevel: Number.isInteger(stored.botLevel) && stored.botLevel! >= 1 && stored.botLevel! <= BOT_LEVELS.length
+      ? stored.botLevel!
+      : 1,
     pieceTheme: PIECE_THEMES.some((t) => t.id === stored.pieceTheme) ? stored.pieceTheme! : 'classic',
     gridTheme: GRID_THEMES.some((t) => t.id === stored.gridTheme) ? stored.gridTheme! : 'reef',
     // Before this was its own choice, the Bombs pieces brought the explosions.

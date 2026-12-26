@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BOT_LEVELS, Bot, type GameEvent } from '../../core/src';
+import { botLevel, Bot, VERSUS_RULES, type GameEvent } from '../../core/src';
 import { Effects, PERFECT_MS } from './fx';
 import { formatTime } from './format';
 import type { ModeChoice, ModeDef } from './modes';
@@ -7,7 +7,7 @@ import type { ClearTheme } from './themes';
 import { draw, viewHeight, viewWidth } from './render';
 import { Session } from './session';
 import { Sound } from './sound';
-import { commandFor, isAction, type Settings } from './settings';
+import { commandFor, isAction, load, type Settings } from './settings';
 
 export type Mode = 'practice' | { def: ModeDef; choice: ModeChoice };
 type Overlay = null | { title: string; detail?: string; paused?: boolean };
@@ -33,7 +33,7 @@ function playEvents(sound: Sound, events: GameEvent[], style: ClearTheme) {
       if (style === 'mountain' && sound.options.surge) sound.crumble(event.cells.length, 0);
     }
     else if (event.type === 'perfectClear') sound.perfect();
-    else if (event.type === 'junk') sound.junk();
+    else if (event.type === 'junk' || event.type === 'solid') sound.junk();
   }
 }
 
@@ -71,9 +71,10 @@ export function GameView(props: { mode: Mode; settings: Settings; onExit: () => 
     const options = {
       seed: crypto.getRandomValues(new Uint32Array(1))[0]!,
       variant: mode === 'practice' ? undefined : mode.choice.variant,
+      rules: mode === 'practice' ? VERSUS_RULES : undefined,
     };
     // Same seed, so both sides are dealt the same pieces.
-    const bot = mode === 'practice' ? new Bot(options, BOT_LEVELS[settings.difficulty]) : null;
+    const bot = mode === 'practice' ? new Bot(options, botLevel(settings.botLevel)) : null;
     const session = new Session(
       options,
       {
@@ -92,6 +93,8 @@ export function GameView(props: { mode: Mode; settings: Settings; onExit: () => 
     const fx = new Effects(settings.reducedEffects, Math.random, settings.clearTheme);
     const rivalFx = new Effects(settings.reducedEffects, Math.random, settings.clearTheme);
     const sound = new Sound(settings.sound, settings.sounds);
+    // Read before this game can save over it.
+    const best = mode !== 'practice' && mode.def.id === 'retro' ? load('best.retro.10x20', 0) : undefined;
     let count = 0;
     let shown = session.state;
     let ended = false;
@@ -125,7 +128,7 @@ export function GameView(props: { mode: Mode; settings: Settings; onExit: () => 
       const stats: [string, string][] = mode === 'practice'
         ? [['TIME', formatTime(timeMs)], ['ROWS', `${rowsCleared}`], ['SCORE', `${score}`]]
         : mode.def.stats(session.state);
-      draw(ctx, session, fx, rivalFx, now, stats, look);
+      draw(ctx, session, fx, rivalFx, now, stats, look, best);
       if (!ended && session.outcome !== 'playing') {
         ended = true;
         result = { overlay: finish(mode, session), at: fx.perfect ? fx.perfect.born + PERFECT_MS : now };

@@ -88,7 +88,7 @@ function drawSample(ctx: CanvasRenderingContext2D, look: Look) {
   drawBoard(ctx, state, new Effects(true), 0, MARGIN, MARGIN, CELL, look);
 }
 
-/** The Friendly grid changes the whole screen, so preview all of it. */
+/** The Friendly and Retro grids change the whole screen, so preview all of it. */
 function drawScreen(ctx: CanvasRenderingContext2D, look: Look) {
   const game = createGame({ seed: 7 });
   const board = emptyBoard(game.rules.width, game.board.length);
@@ -149,7 +149,7 @@ export function ThemesTab({ settings, update }: { settings: Settings; update: (n
     const element = canvas.current;
     if (!element || !shown) return;
     const look = { pieces: pieceTheme, grid: gridTheme };
-    const screen = shown === 'grid' && gridTheme === 'friendly';
+    const screen = shown === 'grid' && (gridTheme === 'friendly' || gridTheme === 'retro');
     const width = screen ? VIEW_WIDTH : WIDTH;
     const height = screen ? viewHeight(gridTheme) : HEIGHT;
     const scale = window.devicePixelRatio || 1;
@@ -168,7 +168,8 @@ export function ThemesTab({ settings, update }: { settings: Settings; update: (n
       <h2>
         <button className="theme-header" aria-expanded={open[section]} onClick={(e) => {
           const header = e.currentTarget.closest('section')!;
-          setOpen({ ...open, [section]: !open[section] });
+          // Only one list is open at a time.
+          setOpen({ pieces: false, grid: false, clear: false, [section]: !open[section] });
           // A list opened low down would otherwise sit out of sight.
           if (!open[section]) requestAnimationFrame(() => header.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
         }}>

@@ -22,11 +22,14 @@ describe('pearls and Surge', () => {
   });
 });
 
+/** Moves the clock past the warning. */
+const warned = <T extends { timeMs: number }>(state: T): T => ({ ...state, timeMs: 2500 });
+
 describe('junk', () => {
   const miss = () => setup(['#.........'], { kind: 'O', rotation: 0, x: 4, y: 2 });
 
   it('waits for a lock, then rises from below with one shared hole', () => {
-    const waiting = receiveJunk(miss(), 3);
+    const waiting = warned(receiveJunk(miss(), 3));
     expect(waiting.board).toEqual(miss().board);
     const { state, events } = step(waiting, 'hardDrop');
     expect(events).toContainEqual({ type: 'junk', rows: 3 });
@@ -47,7 +50,22 @@ describe('junk', () => {
 
   it('does not land on a lock that clears rows', () => {
     const state = receiveJunk(setup(['.#########'], verticalI(0)), 2);
-    expect(step(state, 'hardDrop').state.pendingJunk).toEqual([2]);
+    expect(step(state, 'hardDrop').state.pendingJunk).toMatchObject([{ rows: 2 }]);
+  });
+
+  it('cannot land until its warning is over', () => {
+    const early = step(receiveJunk(miss(), 3), 'hardDrop');
+    expect(early.events.map((e) => e.type)).not.toContain('junk');
+    expect(early.state.pendingJunk).toEqual([{ rows: 3, at: 2500 }]);
+  });
+
+  it('times each attack on its own, while the total adds up', () => {
+    const first = receiveJunk(miss(), 4);
+    const both = receiveJunk({ ...first, timeMs: 1000 }, 4);
+    expect(both.pendingJunk).toEqual([{ rows: 4, at: 2500 }, { rows: 4, at: 3500 }]);
+    const { state, events } = step({ ...both, timeMs: 2500 }, 'hardDrop');
+    expect(events).toContainEqual({ type: 'junk', rows: 4 });
+    expect(state.pendingJunk).toEqual([{ rows: 4, at: 3500 }]);
   });
 
   it('ignores invalid amounts', () => {
@@ -58,7 +76,7 @@ describe('junk', () => {
 
 describe('topping out', () => {
   it('loses when junk pushes the stack off the top', () => {
-    const state = receiveJunk(setup(['#.........'], { kind: 'O', x: 4, y: 2 }), 24);
+    const state = warned(receiveJunk(setup(['#.........'], { kind: 'O', x: 4, y: 2 }), 24));
     const { state: next, events } = step(state, 'hardDrop');
     expect(next.status).toBe('lost');
     expect(events.at(-1)).toEqual({ type: 'topOut' });

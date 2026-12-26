@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Backdrop } from './Backdrop';
 import { RANKS } from '../../core/src';
 import { GameView, type Mode } from './GameView';
@@ -43,6 +43,10 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [waiting, settings]);
 
+  // Some modes bring their own look. Kept stable, as a new object would restart the game.
+  const theme = mode && mode !== 'practice' ? mode.def.theme : undefined;
+  const played = useMemo(() => ({ ...settings, ...theme }), [settings, theme]);
+
   const back = () => {
     setWaiting(null);
     setScreen('home');
@@ -52,7 +56,7 @@ export function App() {
   const backdrop = (
     <Backdrop
       rank={mode ? settings.speed : MENU_SCENE}
-      grid={mode ? settings.gridTheme : undefined}
+      grid={mode ? played.gridTheme : undefined}
       still={settings.reducedEffects}
     />
   );
@@ -60,7 +64,7 @@ export function App() {
     return (
       <>
         {backdrop}
-        <GameView mode={mode} settings={settings} onExit={() => { setMode(null); setScreen('home'); }} />
+        <GameView mode={mode} settings={played} onExit={() => { setMode(null); setScreen('home'); }} />
       </>
     );
   }
@@ -84,7 +88,8 @@ export function App() {
             tab={playTab}
             onTab={setPlayTab}
             onStart={setMode}
-            onPractice={(difficulty) => { update({ ...settings, difficulty }); setMode('practice'); }}
+            botLevel={settings.botLevel}
+            onPractice={(botLevel) => { update({ ...settings, botLevel }); setMode('practice'); }}
           />
         </>
       )}

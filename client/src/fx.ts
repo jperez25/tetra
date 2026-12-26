@@ -1,4 +1,4 @@
-import type { Cell, GameEvent } from '../../core/src';
+import type { Cell, GameEvent, PieceKind } from '../../core/src';
 import { COLORS } from './sprites';
 import type { ClearTheme } from './themes';
 import { ROCK_COLORS } from './themes/mountain';
@@ -48,6 +48,8 @@ export const PERFECT_STARS = 60;
 const GOLD_COLORS = ['#fff6c8', '#ffd75e', '#9ff5ff', '#ffffff'];
 const SLIDE_HOLD_MS = 80;
 const SLIDE_MS = 160;
+/** Retro wipes a cleared row from the middle outwards, one pair of cells per step. */
+const WIPE_STEP_MS = 50;
 
 /**
  * How far each row moved down (in rows) when `cleared` rows were removed and then
@@ -77,6 +79,10 @@ export class Effects {
   /** A perfect clear being celebrated. */
   perfect: { born: number } | null = null;
   surgeAt = -Infinity;
+  /** Whether sudden death has been announced. */
+  private dying = false;
+  /** How many pieces of each kind have locked. */
+  placed: Partial<Record<PieceKind, number>> = {};
   shakeAt = -Infinity;
   shakeSize = 4;
   shakeMs = SHAKE_MS;
@@ -97,12 +103,14 @@ export class Effects {
     const words: string[] = [];
     let cleared: number[] = [];
     let surged = 0;
+    let below = 0;
     const collected: { x: number; y: number }[] = [];
     // A T-spin lock waits here until we know whether it cleared anything.
     let spin: (readonly [number, number])[] | null = null;
+    let spinName = 'T-Spin';
     const emptySpin = () => {
       if (!spin) return;
-      words.push('T-Spin');
+      words.push(spinName);
       if (this.bombs) this.spinBlast(spin, 0, now);
       spin = null;
     };
@@ -117,7 +125,9 @@ export class Effects {
       }
       if (event.type === 'lock') {
         emptySpin();
+        this.placed[event.kind] = (this.placed[event.kind] ?? 0) + 1;
         if (event.tspin) spin = event.cells;
+        spinName = event.mini ? 'T-Spin Mini' : 'T-Spin';
         this.flash = { cells: event.cells, born: now };
         cleared = [];
         surged = 0;
@@ -129,8 +139,9 @@ export class Effects {
           this.burst(row, event.rows[i]!, now, count);
           row.forEach((cell, x) => cell?.pearl && collected.push({ x, y: event.rows[i]! }));
         });
+        if (event.backToBack) words.push('Back-to-Back');
         if (event.tspin) {
-          words.push(`T-Spin ${['', 'Single', 'Double', 'Triple'][count] ?? ''}!`);
+          words.push(`T-Spin ${event.mini ? 'Mini ' : ''}${['', 'Single', 'Double', 'Triple'][count] ?? ''}!`);
           if (this.bombs) this.spinBlast(spin ?? event.rows.map((y) => [4.5, y] as const), count, now);
         } else {
           const name = ['', '', 'Double!', 'Triple!', 'Quad!'][count];
@@ -138,11 +149,14 @@ export class Effects {
           if (this.bombs) this.detonate(event.rows, now);
         }
         if (this.style === 'mountain') this.quake(event.rows.length, now);
+        // One soft glow for four rows, never a blinking screen.
+        if (this.style === 'retro' && count >= 4 && !this.reduced) this.light(0.3, '255,255,255', now);
         spin = null;
         if (event.chain > 0) words.push(`Chain ${event.chain}`);
       } else if (event.type === 'surge') {
         surged += event.cells.length;
-        const rows = event.cells.map((_, i) => height - event.cells.length + i);
+        below = event.below ?? 0;
+        const rows = event.cells.map((_, i) => height - below - event.cells.length + i);
         event.cells.forEach((row, i) => this.burst(row, rows[i]!, now, event.cells.length));
         words.push('SURGE!');
         this.surgeAt = now;
@@ -151,6 +165,11 @@ export class Effects {
         if (this.style === 'mountain') this.quake(rows.length, now);
       } else if (event.type === 'perfectClear') {
         this.celebrate(height, now);
+      } else if (event.type === 'solid') {
+        if (!this.dying) words.push('Sudden death!');
+        this.dying = true;
+        this.shake(4, SHAKE_MS, now);
+        this.slide = { shifts: new Array<number>(height).fill(-event.rows), born: now, hold: 0 };
       } else if (event.type === 'junk') {
         this.shake(4, SHAKE_MS, now);
         this.slide = { shifts: new Array<number>(height).fill(-event.rows), born: now, hold: 0 };
@@ -158,7 +177,9 @@ export class Effects {
     }
     emptySpin();
     if (cleared.length || surged) {
-      this.slide = { shifts: rowShifts(height, cleared, surged), born: now, hold: SLIDE_HOLD_MS };
+      // Rows of solid rock under a surge stay put.
+      const shifts = [...rowShifts(height - below, cleared, surged), ...new Array<number>(below).fill(0)];
+      this.slide = { shifts, born: now, hold: this.style === 'retro' ? WIPE_STEP_MS * 5 : SLIDE_HOLD_MS };
     }
     // Pearls collected this time fly to the counter.
     if (!this.reduced) {
@@ -363,6 +384,11 @@ export class Effects {
         const born = this.reduced ? now : now + x * 6 + this.random() * 15;
         this.pops.push({ x, y, cell, born });
         if (!this.reduced) this.crumble(cell, x, y, born);
+        return;
+      }
+      if (this.style === 'retro') {
+        const step = Math.floor(Math.abs(x - (row.length - 1) / 2));
+        this.pops.push({ x, y, cell, born: this.reduced ? now : now + step * WIPE_STEP_MS });
         return;
       }
       this.pops.push({ x, y, cell, born: now });

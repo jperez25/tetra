@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { drawScene } from './scenes';
 import type { GridTheme } from './themes';
+import { drawRetroScene } from './themes/retro';
 import { drawMountainScene } from './themes/mountain';
 
 /** The full-window scene. With reduced effects it is drawn once and holds still.
- * `grid` is set during a game: Mountain has its own still scene and Void is plain black. */
+ * `grid` is set during a game: Mountain and Retro have their own still scenes and Void is plain black. */
 export function Backdrop({ rank, grid, still }: { rank: number; grid?: GridTheme; still: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
 
@@ -15,6 +16,7 @@ export function Backdrop({ rank, grid, still }: { rank: number; grid?: GridTheme
     let last = -Infinity;
     const paint = (time: number) => {
       if (grid === 'mountain') return drawMountainScene(ctx, element.width, element.height);
+      if (grid === 'retro') return drawRetroScene(ctx, element.width, element.height);
       if (grid !== 'void') return drawScene(ctx, rank, element.width, element.height, time);
       ctx.fillStyle = '#000000';
       ctx.fillRect(0, 0, element.width, element.height);
@@ -34,7 +36,7 @@ export function Backdrop({ rank, grid, still }: { rank: number; grid?: GridTheme
     };
     resize();
     window.addEventListener('resize', resize);
-    if (!still && grid !== 'mountain' && grid !== 'void') frame = requestAnimationFrame(loop);
+    if (!still && grid !== 'mountain' && grid !== 'void' && grid !== 'retro') frame = requestAnimationFrame(loop);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener('resize', resize);
